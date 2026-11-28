@@ -5,7 +5,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -13,6 +13,7 @@ export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
 const STORAGE_KEY = "mulk-theme";
+const THEME_EVENT = "mulk-theme-change";
 
 interface ThemeContextValue {
   preference: ThemePreference;
@@ -32,6 +33,37 @@ function resolveSystemTheme(): ResolvedTheme {
   return "light";
 }
 
+function getStoredPreference(): ThemePreference {
+  if (typeof window === "undefined") return "system";
+  const stored = window.localStorage.getItem(STORAGE_KEY);
+  if (stored === "light" || stored === "dark" || stored === "system") {
+    return stored;
+  }
+  return "system";
+}
+
+function subscribeThemeStore(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const media = window.matchMedia("(prefers-color-scheme: dark)");
+  media.addEventListener("change", onStoreChange);
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(THEME_EVENT, onStoreChange);
+  return () => {
+    media.removeEventListener("change", onStoreChange);
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(THEME_EVENT, onStoreChange);
+  };
+}
+
+function getPreferenceSnapshot(): ThemePreference {
+  return getStoredPreference();
+}
+
+function getResolvedSnapshot(): ResolvedTheme {
+  const pref = getStoredPreference();
+  return pref === "system" ? resolveSystemTheme() : pref;
+}
+
 function applyDomTheme(resolved: ResolvedTheme): void {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute("data-theme", resolved);
@@ -39,42 +71,26 @@ function applyDomTheme(resolved: ResolvedTheme): void {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreference] = useState<ThemePreference>(() => {
-    if (typeof window === "undefined") return "system";
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      return stored;
-    }
-    return "system";
-  });
-
-  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() =>
-    resolveSystemTheme()
+  const preference = useSyncExternalStore(
+    subscribeThemeStore,
+    getPreferenceSnapshot,
+    () => "system" as const
   );
 
-  const resolvedTheme: ResolvedTheme =
-    preference === "system" ? systemTheme : preference;
+  const resolvedTheme = useSyncExternalStore(
+    subscribeThemeStore,
+    getResolvedSnapshot,
+    () => "light" as const
+  );
 
-  // Sync attribute after React Strict Mode remounts in development
   useLayoutEffect(() => {
     applyDomTheme(resolvedTheme);
-
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleMediaChange = () => {
-      const next: ResolvedTheme = media.matches ? "dark" : "light";
-      setSystemTheme(next);
-      if (preference === "system") {
-        applyDomTheme(next);
-      }
-    };
-    media.addEventListener("change", handleMediaChange);
-    return () => media.removeEventListener("change", handleMediaChange);
-  }, [preference, resolvedTheme]);
+  }, [resolvedTheme]);
 
   const setTheme = useCallback((next: ThemePreference) => {
-    setPreference(next);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(STORAGE_KEY, next);
+      window.dispatchEvent(new Event(THEME_EVENT));
     }
     const resolved = next === "system" ? resolveSystemTheme() : next;
     applyDomTheme(resolved);

@@ -66,67 +66,90 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
 
     const userRef = admin.db.collection(COLLECTIONS.USERS).doc(uid);
-    const existingSnap = await userRef.get();
+    const lockRef = admin.db
+      .collection(COLLECTIONS.SETTINGS)
+      .doc("super_admin_lock");
 
+    const bootstrapUid = (process.env.BOOTSTRAP_SUPER_ADMIN_UID ?? "").trim();
     const bootstrapEmail = (process.env.BOOTSTRAP_SUPER_ADMIN_EMAIL ?? "")
       .trim()
       .toLowerCase();
-    const matchesBootstrapEmail =
-      Boolean(bootstrapEmail) && email === bootstrapEmail && emailVerified;
 
+    // If BOOTSTRAP_SUPER_ADMIN_UID is set, require exact Firebase Auth UID match (blocks email pre-hijacking).
+    // If both UID and email are set, BOTH must match; if only email is set, require verified email.
+    const matchesBootstrap =
+      emailVerified &&
+      (bootstrapUid
+        ? uid === bootstrapUid && (!bootstrapEmail || email === bootstrapEmail)
+        : Boolean(bootstrapEmail) && email === bootstrapEmail);
+
+    const existingSnap = await userRef.get();
     let profile: UserProfile;
+    let bootstrappedNow = false;
 
     if (existingSnap.exists) {
       const existing = existingSnap.data() as UserProfile;
-      let nextRole: UserRole = existing.role;
-      let nextStatus = existing.accountStatus;
 
-      // Single Super Admin bootstrap: only if verified email matches env AND no other super_admin exists
-      if (matchesBootstrapEmail && existing.role !== "super_admin") {
-        const superAdminCheck = await admin.db
-          .collection(COLLECTIONS.USERS)
-          .where("role", "==", "super_admin")
-          .limit(1)
-          .get();
-        if (superAdminCheck.empty) {
-          nextRole = "super_admin";
-          nextStatus = "active";
+      if (matchesBootstrap && existing.role !== "super_admin") {
+        profile = await admin.db.runTransaction(async (tx) => {
+          const [txUserSnap, lockSnap, superAdminSnap] = await Promise.all([
+            tx.get(userRef),
+            tx.get(lockRef),
+            tx.get(
+              admin.db
+                .collection(COLLECTIONS.USERS)
+                .where("role", "==", "super_admin")
+                .limit(1)
+            ),
+          ]);
+          const current = (txUserSnap.data() ?? existing) as UserProfile;
+          let nextRole: UserRole = current.role;
+          let nextStatus = current.accountStatus;
+
+          if (!lockSnap.exists && superAdminSnap.empty) {
+            nextRole = "super_admin";
+            nextStatus = "active";
+            bootstrappedNow = true;
+            tx.set(lockRef, {
+              claimedByUid: uid,
+              claimedAt: nowIso,
+            });
+          }
+
+          const updatedFields: Partial<UserProfile> = {
+            emailVerified,
+            role: nextRole,
+            accountStatus: nextStatus,
+            photoURL: current.photoURL ?? decoded.picture ?? null,
+            updatedAt: nowIso,
+          };
+          tx.update(userRef, updatedFields);
+          return { ...current, ...updatedFields };
+        });
+
+        if (bootstrappedNow) {
           await writeAuditLog({
             actorUid: uid,
             actorRole: "super_admin",
             action: "bootstrap_super_admin",
             targetCollection: COLLECTIONS.USERS,
             targetId: uid,
-            summary: "تهيئة حساب المدير العام الوحيد عبر البريد المعتمد.",
+            summary: "تهيئة حساب المدير العام الوحيد مع قفل ذري في Firestore.",
           });
         }
+      } else {
+        const updatedFields: Partial<UserProfile> = {
+          emailVerified,
+          photoURL: existing.photoURL ?? decoded.picture ?? null,
+          updatedAt: nowIso,
+        };
+        await userRef.update(updatedFields);
+        profile = { ...existing, ...updatedFields };
       }
-
-      const updatedFields: Partial<UserProfile> = {
-        emailVerified,
-        role: nextRole,
-        accountStatus: nextStatus,
-        photoURL: existing.photoURL ?? decoded.picture ?? null,
-        updatedAt: nowIso,
-      };
-
-      await userRef.update(updatedFields);
-      profile = { ...existing, ...updatedFields };
     } else {
-      let initialRole: UserRole = isRegisterableRole(body.requestedRole)
+      const requestedSafeRole: UserRole = isRegisterableRole(body.requestedRole)
         ? body.requestedRole
         : "customer";
-
-      if (matchesBootstrapEmail) {
-        const superAdminCheck = await admin.db
-          .collection(COLLECTIONS.USERS)
-          .where("role", "==", "super_admin")
-          .limit(1)
-          .get();
-        if (superAdminCheck.empty) {
-          initialRole = "super_admin";
-        }
-      }
 
       const cleanName =
         (body.displayName ?? decoded.name ?? email.split("@")[0] ?? "مستخدم مُلك")
@@ -134,7 +157,7 @@ export async function POST(request: Request) {
           .slice(0, 80);
       const cleanPhone = (body.phone ?? "").trim().slice(0, 30);
 
-      if (initialRole === "office") {
+      if (requestedSafeRole === "office" && !matchesBootstrap) {
         const officeName = (body.officeDetails?.name ?? "").trim();
         if (officeName.length < 2) {
           return NextResponse.json(
@@ -194,38 +217,63 @@ export async function POST(request: Request) {
           tx.set(officeRef, officeRecord);
         });
       } else {
-        profile = {
-          uid,
-          email,
-          emailVerified,
-          displayName: cleanName,
-          phone: cleanPhone,
-          photoURL: decoded.picture ?? null,
-          role: initialRole,
-          accountStatus: "active",
-          officeId: null,
-          fcmTokens: [],
-          notificationPrefs: {
-            inApp: true,
-            pushEnabled: true,
-            mutedEvents: [],
-          },
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
+        profile = await admin.db.runTransaction(async (tx) => {
+          let initialRole: UserRole = requestedSafeRole;
 
-        await userRef.set(profile);
-      }
+          if (matchesBootstrap) {
+            const [lockSnap, superAdminSnap] = await Promise.all([
+              tx.get(lockRef),
+              tx.get(
+                admin.db
+                  .collection(COLLECTIONS.USERS)
+                  .where("role", "==", "super_admin")
+                  .limit(1)
+              ),
+            ]);
+            if (!lockSnap.exists && superAdminSnap.empty) {
+              initialRole = "super_admin";
+              bootstrappedNow = true;
+              tx.set(lockRef, {
+                claimedByUid: uid,
+                claimedAt: nowIso,
+              });
+            }
+          }
 
-      if (initialRole === "super_admin") {
-        await writeAuditLog({
-          actorUid: uid,
-          actorRole: "super_admin",
-          action: "bootstrap_super_admin",
-          targetCollection: COLLECTIONS.USERS,
-          targetId: uid,
-          summary: "إنشاء حساب المدير العام الوحيد للمنصة.",
+          const newProfile: UserProfile = {
+            uid,
+            email,
+            emailVerified,
+            displayName: cleanName,
+            phone: cleanPhone,
+            photoURL: decoded.picture ?? null,
+            role: initialRole,
+            accountStatus: "active",
+            officeId: null,
+            fcmTokens: [],
+            notificationPrefs: {
+              inApp: true,
+              pushEnabled: true,
+              mutedEvents: [],
+            },
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+          tx.set(userRef, newProfile);
+          return newProfile;
         });
+
+        if (bootstrappedNow) {
+          await writeAuditLog({
+            actorUid: uid,
+            actorRole: "super_admin",
+            action: "bootstrap_super_admin",
+            targetCollection: COLLECTIONS.USERS,
+            targetId: uid,
+            summary: "إنشاء حساب المدير العام الوحيد للمنصة مع قفل ذري.",
+          });
+        }
       }
     }
 
