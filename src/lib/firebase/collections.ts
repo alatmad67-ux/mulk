@@ -1,0 +1,17 @@
+export const COLLECTIONS = {
+  USERS: "users",
+  OFFICES: "offices",
+  PROPERTIES: "properties",
+  PROPERTY_IMAGES: "property_images",
+  FAVORITES: "favorites",
+  PROPERTY_REQUESTS: "property_requests",
+  CONVERSATIONS: "conversations",
+  MESSAGES: "messages",
+  VIEWINGS: "viewings",
+  PHOTOGRAPHY_BOOKINGS: "photography_bookings",
+  PAYMENTS: "payments",
+  COMMISSIONS: "commissions",
+  NOTIFICATIONS: "notifications",
+  SETTINGS: "settings",
+  AUDIT_LOGS: "audit_logs",
+} as const;

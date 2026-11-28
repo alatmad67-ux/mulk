@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --bg-canvas: #f6f5f0;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #eceae2;
+  --bg-glass: rgba(255, 255, 255, 0.82);
+
+  --ink-primary: #0b1a2e;
+  --ink-secondary: #4a5b73;
+  --ink-muted: #74839a;
+
+  --brand-navy: #0c203e;
+  --brand-navy-elevated: #14305b;
+  --brand-gold: #b58a32;
+  --brand-gold-hover: #9f7727;
+  --brand-gold-soft: rgba(181, 138, 50, 0.12);
+
+  --border-subtle: rgba(11, 26, 46, 0.08);
+  --border-strong: rgba(11, 26, 46, 0.16);
+
+  --shadow-ios-sm: 0 1px 2px rgba(11, 26, 46, 0.04), 0 6px 16px -4px rgba(11, 26, 46, 0.06);
+  --shadow-ios-md: 0 4px 12px rgba(11, 26, 46, 0.05), 0 18px 40px -12px rgba(11, 26, 46, 0.1);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #070e19;
+  --bg-surface: #0e1a2d;
+  --bg-surface-muted: #15253e;
+  --bg-glass: rgba(11, 22, 39, 0.84);
+
+  --ink-primary: #f3f5f9;
+  --ink-secondary: #b0bece;
+  --ink-muted: #7f92aa;
+
+  --brand-navy: #122b52;
+  --brand-navy-elevated: #1b3b6b;
+  --brand-gold: #d7b363;
+  --brand-gold-hover: #e5c47a;
+  --brand-gold-soft: rgba(215, 179, 99, 0.15);
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --shadow-ios-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 20px -6px rgba(0, 0, 0, 0.45);
+  --shadow-ios-md: 0 8px 24px rgba(0, 0, 0, 0.35), 0 22px 48px -12px rgba(0, 0, 0, 0.55);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-muted: var(--bg-surface-muted);
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-navy: var(--brand-navy);
+  --color-navy-elevated: var(--brand-navy-elevated);
+  --color-gold: var(--brand-gold);
+  --color-gold-soft: var(--brand-gold-soft);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+
+  --font-sans: var(--font-ibm-arabic), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-amiri), var(--font-ibm-arabic), serif;
+}
+
+* {
+  border-color: var(--border-subtle);
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-feature-settings: "kern" 1;
+  transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-glass {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+.ios-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-ios-sm);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ios-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-ios-md);
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}

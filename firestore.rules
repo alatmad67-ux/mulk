@@ -1,0 +1,320 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function myUser() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return hasProfile()
+        && myUser().role == 'super_admin'
+        && myUser().accountStatus == 'active';
+    }
+
+    function isActiveOwner() {
+      return hasProfile()
+        && myUser().role == 'owner'
+        && myUser().accountStatus == 'active';
+    }
+
+    function isActiveOffice() {
+      return hasProfile()
+        && myUser().role == 'office'
+        && myUser().accountStatus == 'active';
+    }
+
+    function isApprovedListing(data) {
+      return data.moderationStatus == 'approved'
+        && data.availabilityStatus in ['available', 'reserved', 'sold', 'rented'];
+    }
+
+    // 1. Users Collection
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isSuperAdmin();
+
+      // Users may create only non-privileged starter profiles matching their UID.
+      allow create: if isSelf(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role in ['customer', 'owner', 'office']
+        && (
+          (request.resource.data.role == 'office' && request.resource.data.accountStatus == 'pending_approval')
+          || (request.resource.data.role in ['customer', 'owner'] && request.resource.data.accountStatus == 'active')
+        );
+
+      // Users can update only safe profile preferences/contact fields; role & accountStatus are server/admin-only.
+      allow update: if isSelf(uid)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'uid',
+          'role',
+          'accountStatus',
+          'officeId',
+          'createdAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 2. Offices Collection (one account per office; activation requires Super Admin)
+    match /offices/{officeId} {
+      allow read: if resource.data.status == 'active'
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+        || isSuperAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'pending_approval'
+        && request.resource.data.verifiedByAdmin == false;
+
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'ownerUid',
+          'status',
+          'verifiedByAdmin',
+          'commissionAgreement',
+          'stats',
+          'createdAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 3. Properties Collection (moderation & payment fields strictly protected)
+    match /properties/{propertyId} {
+      allow read: if isApprovedListing(resource.data)
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+        || isSuperAdmin();
+
+      allow create: if (isActiveOwner() || isActiveOffice())
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.moderationStatus in ['draft', 'pending_review']
+        && request.resource.data.isFeatured == false
+        && request.resource.data.paymentStatus == 'unpaid'
+        && request.resource.data.viewsCount == 0
+        && request.resource.data.favoritesCount == 0;
+
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && (isActiveOwner() || isActiveOffice())
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'ownerUid',
+          'ownerRole',
+          'officeId',
+          'managedByAdmin',
+          'isFeatured',
+          'paymentStatus',
+          'packageFeeIqd',
+          'viewsCount',
+          'favoritesCount',
+          'publishedAt',
+          'createdAt'
+        ])
+        && (
+          request.resource.data.moderationStatus == resource.data.moderationStatus
+          || (
+            resource.data.moderationStatus in ['draft', 'changes_requested']
+            && request.resource.data.moderationStatus == 'pending_review'
+          )
+        )
+        && (
+          request.resource.data.availabilityStatus == resource.data.availabilityStatus
+          || (
+            resource.data.moderationStatus == 'approved'
+            && request.resource.data.availabilityStatus in ['available', 'reserved', 'sold', 'rented', 'archived']
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.moderationStatus == 'draft';
+    }
+
+    // 4. Property Images Collection
+    match /property_images/{imageId} {
+      allow read: if isSignedIn()
+        || (
+          exists(/databases/$(database)/documents/properties/$(resource.data.propertyId))
+          && isApprovedListing(get(/databases/$(database)/documents/properties/$(resource.data.propertyId)).data)
+        );
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.secureUrl.matches('^https://res\\.cloudinary\\.com/.*');
+
+      allow update, delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // 5. Favorites Collection (deterministic ID: {uid}_{propertyId})
+    match /favorites/{favoriteId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && favoriteId == request.auth.uid + '_' + request.resource.data.propertyId;
+
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    // 6. Property Requests Collection ("اطلب عقاراً")
+    match /property_requests/{requestId} {
+      allow read: if (isSignedIn() && resource.data.customerUid == request.auth.uid)
+        || isSuperAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.customerUid == request.auth.uid
+        && request.resource.data.status == 'open';
+
+      allow update: if isSignedIn()
+        && resource.data.customerUid == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'customerUid',
+          'matchedPropertyIds',
+          'createdAt'
+        ]);
+
+      allow delete: if isSignedIn() && resource.data.customerUid == request.auth.uid;
+    }
+
+    // 7. Conversations Collection
+    match /conversations/{conversationId} {
+      allow read: if (isSignedIn() && request.auth.uid in resource.data.participantUids)
+        || isSuperAdmin();
+
+      allow create: if isSignedIn()
+        && request.auth.uid in request.resource.data.participantUids
+        && request.resource.data.createdByUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.participantUids
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'participantUids',
+          'propertyId',
+          'createdByUid',
+          'createdAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 8. Messages Collection
+    match /messages/{messageId} {
+      allow read: if (isSignedIn() && request.auth.uid in resource.data.participantUids)
+        || isSuperAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.senderUid == request.auth.uid
+        && request.auth.uid in request.resource.data.participantUids
+        && exists(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId))
+        && request.auth.uid in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data.participantUids;
+
+      allow update, delete: if false;
+    }
+
+    // 9. Viewings Collection
+    match /viewings/{viewingId} {
+      allow read: if (isSignedIn() && (
+          resource.data.customerUid == request.auth.uid
+          || resource.data.handlerUid == request.auth.uid
+        ))
+        || isSuperAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.customerUid == request.auth.uid
+        && request.resource.data.status == 'requested';
+
+      allow update: if isSignedIn()
+        && (
+          (
+            resource.data.customerUid == request.auth.uid
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            resource.data.handlerUid == request.auth.uid
+            && resource.data.handlerType == 'office'
+            && request.resource.data.status in ['confirmed', 'completed', 'cancelled']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'confirmedDateTime', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 10. Photography Bookings Collection
+    match /photography_bookings/{bookingId} {
+      allow read: if (isSignedIn() && resource.data.requesterUid == request.auth.uid)
+        || isSuperAdmin();
+
+      allow create: if (isActiveOwner() || isActiveOffice())
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'requested'
+        && request.resource.data.paymentStatus == 'unpaid';
+
+      allow update: if isSignedIn()
+        && resource.data.requesterUid == request.auth.uid
+        && resource.data.status == 'requested'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 11. Payments Collection (Strictly managed by server Admin SDK)
+    match /payments/{paymentId} {
+      allow read: if (isSignedIn() && resource.data.payerUid == request.auth.uid)
+        || isSuperAdmin();
+      allow write: if false;
+    }
+
+    // 12. Commissions Collection (Strictly managed by server Admin SDK)
+    match /commissions/{commissionId} {
+      allow read: if (isSignedIn() && resource.data.officeOwnerUid == request.auth.uid)
+        || isSuperAdmin();
+      allow write: if false;
+    }
+
+    // 13. Notifications Collection (Creation/FCM strictly via server Admin SDK)
+    match /notifications/{notificationId} {
+      allow read: if (isSignedIn() && resource.data.recipientUid == request.auth.uid)
+        || isSuperAdmin();
+
+      allow update: if isSignedIn()
+        && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']);
+
+      allow create, delete: if false;
+    }
+
+    // 14. Settings Collection (Public read for platform pricing/districts; writes server-only)
+    match /settings/{settingId} {
+      allow read: if settingId == 'platform' || isSuperAdmin();
+      allow write: if false;
+    }
+
+    // 15. Audit Logs Collection (Immutable server-only trail; read only by Super Admin)
+    match /audit_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+  }
+}
