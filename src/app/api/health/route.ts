@@ -7,13 +7,22 @@ import {
 } from "@/lib/env";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 
+function sanitizeErrorMessage(msg: string): string {
+  return msg
+    .replace(/-----BEGIN[\s\S]*?-----END[^\n]*/g, "[REDACTED_KEY]")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[REDACTED_EMAIL]")
+    .replace(/[A-Za-z0-9_-]{24,}/g, "[REDACTED]")
+    .slice(0, 140);
+}
+
 function extractSafeErrorCode(err: unknown): string {
   if (typeof err === "object" && err !== null && "code" in err) {
     const code = String((err as { code?: unknown }).code ?? "").trim();
     if (code) return code.slice(0, 64);
   }
-  if (err instanceof Error && err.name) {
-    return err.name.slice(0, 64);
+  if (err instanceof Error) {
+    const msg = sanitizeErrorMessage(err.message || err.name);
+    return msg || "error";
   }
   return "connection_failed";
 }
