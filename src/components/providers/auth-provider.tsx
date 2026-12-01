@@ -87,6 +87,10 @@ function translateFirebaseError(err: unknown): string {
       return "تم إجراء محاولات كثيرة متتالية. يرجى الانتظار قليلاً والمحاولة مجدداً.";
     case "auth/popup-closed-by-user":
       return "تم إغلاق نافذة تسجيل الدخول عبر Google قبل إتمام العملية.";
+    case "auth/popup-blocked":
+      return "تم حظر نافذة تسجيل الدخول المنبثقة من المتصفح. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.";
+    case "auth/unauthorized-domain":
+      return "نطاق الموقع غير مضاف ضمن النطاقات المصرح بها في إعدادات Firebase Auth (Authorized Domains).";
     case "auth/network-request-failed":
       return "تعذر الاتصال بخدمة المصادقة. تحقق من اتصال الإنترنت.";
     default:

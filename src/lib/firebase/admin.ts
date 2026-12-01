@@ -9,10 +9,22 @@ import {
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getMessaging, type Messaging } from "firebase-admin/messaging";
-import { isFirebaseAdminConfigured } from "@/lib/env";
+import { isFirebaseAdminConfigured, publicEnv } from "@/lib/env";
+
+function normalizePrivateKey(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1);
+  }
+  return cleaned.replace(/\\n/g, "\n");
+}
 
 function resolveServiceAccount(): ServiceAccount | null {
-  const jsonRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const jsonRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
   if (jsonRaw) {
     try {
       const parsed = JSON.parse(jsonRaw) as ServiceAccount & {
@@ -20,25 +32,35 @@ function resolveServiceAccount(): ServiceAccount | null {
         client_email?: string;
         project_id?: string;
       };
+      const projectId = (parsed.projectId ?? parsed.project_id ?? "").trim();
+      const clientEmail = (
+        parsed.clientEmail ??
+        parsed.client_email ??
+        ""
+      ).trim();
+      const privateKey = normalizePrivateKey(
+        parsed.privateKey ?? parsed.private_key
+      );
+      if (!projectId || !clientEmail || !privateKey) {
+        return null;
+      }
       return {
-        projectId: parsed.projectId ?? parsed.project_id,
-        clientEmail: parsed.clientEmail ?? parsed.client_email,
-        privateKey: (parsed.privateKey ?? parsed.private_key)?.replace(
-          /\\n/g,
-          "\n"
-        ),
+        projectId,
+        clientEmail,
+        privateKey,
       };
     } catch {
       return null;
     }
   }
 
-  const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-  const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(
-    /\\n/g,
-    "\n"
-  );
+  const projectId = (
+    process.env.FIREBASE_ADMIN_PROJECT_ID ||
+    publicEnv.firebaseProjectId ||
+    ""
+  ).trim();
+  const clientEmail = (process.env.FIREBASE_ADMIN_CLIENT_EMAIL ?? "").trim();
+  const privateKey = normalizePrivateKey(process.env.FIREBASE_ADMIN_PRIVATE_KEY);
 
   if (!projectId || !clientEmail || !privateKey) {
     return null;
@@ -49,6 +71,11 @@ function resolveServiceAccount(): ServiceAccount | null {
     clientEmail,
     privateKey,
   };
+}
+
+export function getFirebaseAdminProjectId(): string | null {
+  const sa = resolveServiceAccount();
+  return sa?.projectId ?? null;
 }
 
 export function getFirebaseAdminApp(): App | null {
@@ -73,12 +100,16 @@ export function getAdminServices(): {
   db: Firestore;
   messaging: Messaging;
 } | null {
-  const app = getFirebaseAdminApp();
-  if (!app) return null;
-  return {
-    app,
-    auth: getAuth(app),
-    db: getFirestore(app),
-    messaging: getMessaging(app),
-  };
+  try {
+    const app = getFirebaseAdminApp();
+    if (!app) return null;
+    return {
+      app,
+      auth: getAuth(app),
+      db: getFirestore(app),
+      messaging: getMessaging(app),
+    };
+  } catch {
+    return null;
+  }
 }

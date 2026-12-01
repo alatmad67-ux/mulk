@@ -43,7 +43,9 @@ export function RoleGate({ allowedRoles, children }: RoleGateProps) {
           <p className="text-sm leading-relaxed text-ink-secondary">
             {firebaseReady
               ? "يرجى تسجيل الدخول بحسابك في منصة مُلك للانتقال إلى لوحتك المخصصة."
-              : "إعدادات Firebase غير مهيأة في ملف البيئة بعد. أضف المفاتيح ثم سجّل دخولك."}
+              : process.env.NODE_ENV === "production"
+                ? "خدمة تسجيل الدخول غير متاحة مؤقتاً ريثما تكتمل تهيئة المصادقة."
+                : "إعدادات Firebase غير مهيأة في ملف البيئة بعد. أضف المفاتيح ثم سجّل دخولك."}
           </p>
           <div className="flex justify-center gap-3 pt-2">
             <Link href="/auth/login">

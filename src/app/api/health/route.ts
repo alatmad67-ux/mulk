@@ -1,15 +1,95 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
-import { getServerIntegrationReadiness } from "@/lib/env";
+import {
+  getEnvDiagnostics,
+  getServerIntegrationReadiness,
+  publicEnv,
+} from "@/lib/env";
+import {
+  getAdminServices,
+  getFirebaseAdminProjectId,
+} from "@/lib/firebase/admin";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+
+function extractSafeErrorCode(err: unknown): string {
+  if (typeof err === "object" && err !== null && "code" in err) {
+    const code = String((err as { code?: unknown }).code ?? "").trim();
+    if (code) return code.slice(0, 64);
+  }
+  return "connection_failed";
+}
 
 export async function GET() {
   await connection();
   const integrations = getServerIntegrationReadiness();
+  const envDiagnostics = getEnvDiagnostics();
+
+  let adminInitialized = false;
+  let adminError: string | undefined;
+  let firestoreConnected = false;
+  let firestoreError: string | undefined;
+  let authConnected = false;
+  let authError: string | undefined;
+
+  const adminServices = getAdminServices();
+  if (adminServices) {
+    adminInitialized = true;
+
+    const [firestoreResult, authResult] = await Promise.allSettled([
+      adminServices.db.collection(COLLECTIONS.SETTINGS).limit(1).get(),
+      adminServices.auth.listUsers(1),
+    ]);
+
+    if (firestoreResult.status === "fulfilled") {
+      firestoreConnected = true;
+    } else {
+      firestoreError = extractSafeErrorCode(firestoreResult.reason);
+    }
+
+    if (authResult.status === "fulfilled") {
+      authConnected = true;
+    } else {
+      authError = extractSafeErrorCode(authResult.reason);
+    }
+  } else if (envDiagnostics.firebaseAdmin.ready) {
+    adminError = "invalid_credentials_or_json";
+  }
+
+  const adminProjectId = getFirebaseAdminProjectId();
+  const projectMatch =
+    adminProjectId && publicEnv.firebaseProjectId
+      ? adminProjectId === publicEnv.firebaseProjectId
+      : null;
+
   return NextResponse.json(
     {
       service: "mulk-karbala",
       phase: 1,
+      environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown",
       integrations,
+      diagnostics: {
+        firebaseClient: envDiagnostics.firebaseClient,
+        firebaseAdmin: {
+          ...envDiagnostics.firebaseAdmin,
+          initialized: adminInitialized,
+          ...(adminError ? { error: adminError } : {}),
+        },
+        firestore: {
+          ready: adminInitialized && firestoreConnected,
+          connected: firestoreConnected,
+          ...(firestoreError ? { error: firestoreError } : {}),
+        },
+        firebaseAuth: {
+          ready: envDiagnostics.firebaseClient.ready && authConnected,
+          clientReady: envDiagnostics.firebaseClient.ready,
+          adminConnected: authConnected,
+          projectMatch,
+          ...(authError ? { error: authError } : {}),
+        },
+        cloudinary: envDiagnostics.cloudinary,
+        fcm: envDiagnostics.fcm,
+        superAdminBootstrap: envDiagnostics.superAdminBootstrap,
+      },
       timestamp: new Date().toISOString(),
     },
     {

@@ -34,7 +34,9 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "خادم Firebase Admin غير مهيأ بعد. أضف متغيرات البيئة المطلوبة في .env.local.",
+          process.env.NODE_ENV === "production"
+            ? "خدمة المصادقة الخادمية غير مكتملة الإعداد حالياً."
+            : "خادم Firebase Admin غير مهيأ بعد. أضف متغيرات البيئة المطلوبة في .env.local.",
       },
       { status: 503 }
     );
