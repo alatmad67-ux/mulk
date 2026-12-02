@@ -100,15 +100,17 @@ function CustomerDashboardContent({ profile }: { profile: UserProfile }) {
     >
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="space-y-1">
-          <div className="flex items-center justify-between text-ink-secondary">
-            <span className="text-xs font-medium">العقارات المحفوظة</span>
-            <Heart className="h-4 w-4 text-gold" />
-          </div>
-          <p className="text-2xl font-bold text-ink tabular-nums">
-            {favoritesCount}
-          </p>
-        </Card>
+        <Link href="/dashboard/customer/favorites" className="block">
+          <Card className="ios-card-interactive space-y-1">
+            <div className="flex items-center justify-between text-ink-secondary">
+              <span className="text-xs font-medium">العقارات المحفوظة</span>
+              <Heart className="h-4 w-4 text-gold" />
+            </div>
+            <p className="text-2xl font-bold text-ink tabular-nums">
+              {favoritesCount}
+            </p>
+          </Card>
+        </Link>
 
         <Card className="space-y-1">
           <div className="flex items-center justify-between text-ink-secondary">
@@ -130,15 +132,17 @@ function CustomerDashboardContent({ profile }: { profile: UserProfile }) {
           </p>
         </Card>
 
-        <Card className="space-y-1">
-          <div className="flex items-center justify-between text-ink-secondary">
-            <span className="text-xs font-medium">المحادثات</span>
-            <MessageSquare className="h-4 w-4 text-gold" />
-          </div>
-          <p className="text-sm font-semibold text-ink-secondary pt-1">
-            مهيأة للمرحلة الثانية
-          </p>
-        </Card>
+        <Link href="/conversations" className="block">
+          <Card className="ios-card-interactive space-y-1">
+            <div className="flex items-center justify-between text-ink-secondary">
+              <span className="text-xs font-medium">المحادثات</span>
+              <MessageSquare className="h-4 w-4 text-gold" />
+            </div>
+            <p className="text-sm font-semibold text-gold pt-1">
+              عرض المحادثات والاستفسارات ←
+            </p>
+          </Card>
+        </Link>
       </div>
 
       {/* Property Requests List */}

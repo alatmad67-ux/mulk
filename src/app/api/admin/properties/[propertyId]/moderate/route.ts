@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSuperAdmin, writeAuditLog } from "@/lib/auth/server";
 import { fetchPlatformSettings } from "@/lib/data/public-queries";
+import { matchPropertyWithOpenRequests } from "@/lib/data/matching";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { dispatchNotification } from "@/lib/notifications/service";
@@ -83,6 +84,10 @@ export async function PATCH(
   }
 
   await propertyRef.update(updates);
+
+  if (nextModeration === "approved") {
+    await matchPropertyWithOpenRequests({ ...property, ...updates });
+  }
 
   await writeAuditLog({
     actorUid: auth.user.uid,

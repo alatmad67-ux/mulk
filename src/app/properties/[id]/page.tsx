@@ -7,10 +7,8 @@ import {
   Bath,
   BedDouble,
   Building2,
-  CalendarClock,
   MapPin,
   Maximize2,
-  MessageSquare,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -24,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AvailabilityPill } from "@/components/ui/status-pill";
+import { PropertyDetailActions } from "@/components/properties/property-detail-actions";
 
 async function PropertyDetailContent({
   paramsPromise,
@@ -219,20 +218,10 @@ async function PropertyDetailContent({
               </div>
             </div>
 
-            <div className="space-y-2.5 pt-2">
-              <Link href="/dashboard/customer" className="block">
-                <Button variant="primary" className="w-full">
-                  <CalendarClock className="h-4 w-4" />
-                  <span>طلب موعد معاينة</span>
-                </Button>
-              </Link>
-              <Link href="/dashboard/customer" className="block">
-                <Button variant="secondary" className="w-full">
-                  <MessageSquare className="h-4 w-4" />
-                  <span>مراسلة داخل المنصة</span>
-                </Button>
-              </Link>
-            </div>
+            <PropertyDetailActions
+              propertyId={property.id}
+              propertyTitle={property.title}
+            />
           </Card>
 
           <Card className="space-y-2">
@@ -240,10 +229,34 @@ async function PropertyDetailContent({
             <p className="text-xs text-ink-secondary">
               {property.addressDetails || `${property.district} — كربلاء المقدسة`}
             </p>
-            <div className="rounded-2xl border border-line bg-surface-muted/60 p-4 text-center text-xs text-ink-muted">
-              {property.location?.lat && property.location?.lng
-                ? `الإحداثيات المسجلة: ${property.location.lat.toFixed(5)}, ${property.location.lng.toFixed(5)}`
-                : "سيتم تفعيل معاينة الخريطة التفاعلية في المرحلة القادمة."}
+            <div className="rounded-2xl border border-line bg-surface-muted/60 p-4 text-center text-xs text-ink-muted space-y-2">
+              {property.location?.lat && property.location?.lng ? (
+                <>
+                  <p>
+                    الإحداثيات: {property.location.lat.toFixed(5)},{" "}
+                    {property.location.lng.toFixed(5)}
+                  </p>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${property.location.lat},${property.location.lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block font-semibold text-gold hover:underline"
+                  >
+                    فتح الموقع في خرائط Google
+                  </a>
+                </>
+              ) : (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    `${property.district} كربلاء العراق`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-block font-semibold text-gold hover:underline"
+                >
+                  عرض المنطقة في خرائط Google
+                </a>
+              )}
             </div>
           </Card>
         </div>

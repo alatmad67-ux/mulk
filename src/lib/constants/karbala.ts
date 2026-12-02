@@ -64,3 +64,14 @@ export const KARBALA_PROPERTY_FEATURES: readonly string[] = [
   "منظومة طاقة شمسية",
   "مصعد",
 ] as const;
+
+export const AVAILABILITY_LABELS_AR: Record<
+  "available" | "reserved" | "sold" | "rented" | "archived",
+  string
+> = {
+  available: "متاح",
+  reserved: "محجوز",
+  sold: "مباع",
+  rented: "مؤجر",
+  archived: "مؤرشف",
+};

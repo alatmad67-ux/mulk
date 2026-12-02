@@ -1,44 +1,36 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import {
-  addDoc,
-  collection,
-  onSnapshot,
-  orderBy,
-  query,
-  where,
-} from "firebase/firestore";
+import Link from "next/link";
+import { collection, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import {
   Building2,
   Camera,
   CheckCircle2,
+  Edit3,
   Loader2,
   PlusCircle,
+  Send,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import {
+  AVAILABILITY_LABELS_AR,
   KARBALA_DISTRICTS,
   PROPERTY_PURPOSE_LABELS,
   PROPERTY_TYPE_LABELS,
 } from "@/lib/constants/karbala";
-import { DEFAULT_AD_PACKAGES } from "@/lib/constants/packages";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
 import { formatAreaSqm, formatPriceIqd } from "@/lib/utils";
 import type {
-  PackageCode,
+  AvailabilityStatus,
+  PhotographyBooking,
   PropertyListing,
-  PropertyPurpose,
-  PropertyType,
   UserProfile,
 } from "@/types/domain";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { RoleGate } from "@/components/dashboard/role-gate";
-import {
-  CloudinaryUploadField,
-  type UploadedCloudinaryAsset,
-} from "@/components/ui/cloudinary-upload-field";
 import { FcmPermissionCard } from "@/components/notifications/fcm-permission-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,363 +41,354 @@ import { AvailabilityPill, ModerationPill } from "@/components/ui/status-pill";
 
 function OwnerDashboardContent({ profile }: { profile: UserProfile }) {
   const [listings, setListings] = useState<PropertyListing[]>([]);
-  const [showDraftForm, setShowDraftForm] = useState(false);
-
-  // Starter draft creation form
-  const [title, setTitle] = useState("");
-  const [purpose, setPurpose] = useState<PropertyPurpose>("sale");
-  const [propertyType, setPropertyType] = useState<PropertyType>("house");
-  const [district, setDistrict] = useState<string>(KARBALA_DISTRICTS[0]);
-  const [priceIqd, setPriceIqd] = useState("");
-  const [areaSqm, setAreaSqm] = useState("");
-  const [packageCode, setPackageCode] = useState<PackageCode>("basic_listing");
-  const [description, setDescription] = useState("");
-  const [coverAsset, setCoverAsset] = useState<UploadedCloudinaryAsset | null>(
-    null
-  );
-  const [saving, setSaving] = useState(false);
+  const [bookings, setBookings] = useState<PhotographyBooking[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Photography booking form
+  const [showPhotoForm, setShowPhotoForm] = useState(false);
+  const [photoDistrict, setPhotoDistrict] = useState<string>(KARBALA_DISTRICTS[0]);
+  const [photoDate, setPhotoDate] = useState("");
+  const [photoAddress, setPhotoAddress] = useState("");
+  const [photoNotes, setPhotoNotes] = useState("");
+  const [bookingBusy, setBookingBusy] = useState(false);
 
   useEffect(() => {
     const db = getFirebaseDb();
     if (!db) return;
 
-    const q = query(
-      collection(db, COLLECTIONS.PROPERTIES),
-      where("ownerUid", "==", profile.uid),
-      orderBy("createdAt", "desc")
-    );
-
-    const unsub = onSnapshot(
-      q,
+    const unsubProps = onSnapshot(
+      query(
+        collection(db, COLLECTIONS.PROPERTIES),
+        where("ownerUid", "==", profile.uid),
+        orderBy("createdAt", "desc")
+      ),
       (snap) =>
         setListings(
           snap.docs.map((d) => ({ id: d.id, ...d.data() }) as PropertyListing)
         ),
       () => {}
     );
-    return () => unsub();
+
+    const unsubPhoto = onSnapshot(
+      query(
+        collection(db, COLLECTIONS.PHOTOGRAPHY_BOOKINGS),
+        where("requesterUid", "==", profile.uid),
+        orderBy("createdAt", "desc")
+      ),
+      (snap) =>
+        setBookings(
+          snap.docs.map((d) => ({ id: d.id, ...d.data() }) as PhotographyBooking)
+        ),
+      () => {}
+    );
+
+    return () => {
+      unsubProps();
+      unsubPhoto();
+    };
   }, [profile.uid]);
 
-  async function handleSaveDraft(e: FormEvent) {
-    e.preventDefault();
+  async function updateListing(
+    id: string,
+    payload: Record<string, unknown>,
+    successMsg: string
+  ) {
+    setBusyId(id);
     setError(null);
     setFeedback(null);
-
-    const db = getFirebaseDb();
-    if (!db) {
-      setError("قاعدة بيانات Firestore غير مهيأة بعد.");
-      return;
-    }
-
-    const selectedPkg =
-      DEFAULT_AD_PACKAGES.find((p) => p.code === packageCode) ??
-      DEFAULT_AD_PACKAGES[0];
-
-    setSaving(true);
     try {
-      const nowIso = new Date().toISOString();
-      await addDoc(collection(db, COLLECTIONS.PROPERTIES), {
-        title: title.trim(),
-        description: description.trim(),
-        purpose,
-        propertyType,
-        district,
-        addressDetails: "",
-        location: { lat: null, lng: null },
-        priceIqd: Number(priceIqd) || 0,
-        currency: "IQD",
-        areaSqm: Number(areaSqm) || 0,
-        bedrooms: null,
-        bathrooms: null,
-        livingRooms: null,
-        floors: null,
-        frontageMeters: null,
-        deedType: "",
-        features: [],
-        ownerUid: profile.uid,
-        ownerRole: profile.role === "office" ? "office" : "owner",
-        officeId: profile.officeId ?? null,
-        officeName: null,
-        managedByAdmin: profile.role === "owner",
-        packageCode: selectedPkg.code,
-        packageFeeIqd: selectedPkg.priceIqd,
-        paymentStatus: "unpaid",
-        moderationStatus: "draft",
-        moderationNotes: null,
-        availabilityStatus: "available",
-        isFeatured: false,
-        viewsCount: 0,
-        favoritesCount: 0,
-        coverImageUrl: coverAsset?.secureUrl ?? null,
-        lastAvailabilityConfirmedAt: null,
-        nextAvailabilityReminderAt: null,
-        publishedAt: null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
+      const res = await fetch(`/api/properties/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
       });
-
-      setFeedback(
-        "تم حفظ مسودة العقار في Firestore بنجاح. سيكتمل معالج الخطوات والنشر في المرحلة الثانية."
-      );
-      setTitle("");
-      setPriceIqd("");
-      setAreaSqm("");
-      setDescription("");
-      setCoverAsset(null);
-      setShowDraftForm(false);
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "تعذر تحديث العقار.");
+      setFeedback(successMsg);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "تعذر حفظ المسودة في قاعدة البيانات."
-      );
+      setError(err instanceof Error ? err.message : "تعذر التحديث.");
     } finally {
-      setSaving(false);
+      setBusyId(null);
+    }
+  }
+
+  async function deleteDraft(id: string) {
+    if (!window.confirm("حذف هذه المسودة نهائياً؟")) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/properties/${id}`, { method: "DELETE" });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "تعذر حذف الإعلان.");
+      setFeedback("تم حذف الإعلان.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر الحذف.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleBookPhotography(e: FormEvent) {
+    e.preventDefault();
+    setBookingBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/photography", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          district: photoDistrict,
+          preferredDate: photoDate,
+          addressDetails: photoAddress,
+          notes: photoNotes,
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "تعذر حجز التصوير.");
+      setFeedback("تم تسجيل طلب التصوير الاحترافي وسيتواصل معك فريق مُلك.");
+      setShowPhotoForm(false);
+      setPhotoDate("");
+      setPhotoAddress("");
+      setPhotoNotes("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر الحجز.");
+    } finally {
+      setBookingBusy(false);
     }
   }
 
   return (
     <DashboardShell
-      title={`لوحة صاحب العقار — ${profile.displayName}`}
-      subtitle="انشر عقاراتك وتابع حالة المراجعة، بينما تتولى إدارة مُلك التواصل مع الزبائن وتنسيق المعاينات والصفقات."
+      title="لوحة صاحب العقار"
+      subtitle="أضف عقاراتك في كربلاء، عدّل إعلاناتك، حدّث حالة التوفر، واحجز التصوير الاحترافي."
       actions={
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          onClick={() => setShowDraftForm((v) => !v)}
-        >
-          <PlusCircle className="h-4 w-4" />
-          <span>{showDraftForm ? "إغلاق المسودة" : "حفظ مسودة عقار"}</span>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setShowPhotoForm((s) => !s)}
+          >
+            <Camera className="h-4 w-4 text-gold" />
+            <span>حجز تصوير احترافي</span>
+          </Button>
+          <Link href="/properties/new">
+            <Button variant="primary" size="sm">
+              <PlusCircle className="h-4 w-4" />
+              <span>إضافة عقار جديد</span>
+            </Button>
+          </Link>
+        </div>
       }
     >
-      <Card className="border-gold/25 bg-gold-soft/40">
-        <div className="flex items-start gap-3">
-          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
-          <div className="space-y-1">
-            <h2 className="text-sm font-bold text-ink">
-              آلية العمل لحسابات أصحاب العقارات
-            </h2>
-            <p className="text-xs leading-relaxed text-ink-secondary">
-              جميع استفسارات الزبائن ومواعيد المعاينات وإجراءات الصفقات الخاصة
-              بعقاراتك تُدار مباشرة عبر فريق إدارة مُلك لضمان الجدية والخصوصية.
-            </p>
-          </div>
-        </div>
+      <Card className="flex items-start gap-3 border-gold/25 bg-gold-soft/40">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
+        <p className="text-xs leading-relaxed text-ink-secondary">
+          <strong className="text-ink">آلية إدارة مُلك للملاك الأفراد:</strong>{" "}
+          أنت تضيف وتدير بيانات عقارك وحالته، بينما تتولى إدارة مُلك مراجعة
+          الإعلان، الرد على استفسارات الزبائن، وتنسيق مواعيد المعاينة وإتمام
+          الصفقات.
+        </p>
       </Card>
 
       {feedback ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+        <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{feedback}</span>
         </div>
       ) : null}
 
-      {showDraftForm ? (
+      {error ? (
+        <div className="rounded-2xl bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+          {error}
+        </div>
+      ) : null}
+
+      {showPhotoForm ? (
         <Card className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-ink">
-              مسودة إعلان عقاري جديد
-            </h2>
-            <Badge tone="neutral">مسودة آمنة</Badge>
-          </div>
-
-          <form onSubmit={handleSaveDraft} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  عنوان الإعلان
-                </label>
-                <Input
-                  required
-                  placeholder="مثال: دار سكنية حديثة البناء في حي الحسين"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  الغرض
-                </label>
-                <Select
-                  value={purpose}
-                  onChange={(e) => setPurpose(e.target.value as PropertyPurpose)}
-                >
-                  {Object.entries(PROPERTY_PURPOSE_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  نوع العقار
-                </label>
-                <Select
-                  value={propertyType}
-                  onChange={(e) => setPropertyType(e.target.value as PropertyType)}
-                >
-                  {Object.entries(PROPERTY_TYPE_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  المنطقة في كربلاء
-                </label>
-                <Select
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                >
-                  {KARBALA_DISTRICTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  الباقة المبدئية
-                </label>
-                <Select
-                  value={packageCode}
-                  onChange={(e) => setPackageCode(e.target.value as PackageCode)}
-                >
-                  {DEFAULT_AD_PACKAGES.map((pkg) => (
-                    <option key={pkg.code} value={pkg.code}>
-                      {pkg.nameAr} — {formatPriceIqd(pkg.priceIqd)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  السعر (د.ع)
-                </label>
-                <Input
-                  type="number"
-                  required
-                  min={0}
-                  placeholder="250000000"
-                  value={priceIqd}
-                  onChange={(e) => setPriceIqd(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  المساحة (م²)
-                </label>
-                <Input
-                  type="number"
-                  required
-                  min={1}
-                  placeholder="200"
-                  value={areaSqm}
-                  onChange={(e) => setAreaSqm(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                الوصف
-              </label>
-              <Textarea
-                required
-                placeholder="تفاصيل العقار والمواصفات والخدمات القريبة..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-
-            <CloudinaryUploadField
-              purpose="property"
-              label="صورة الغلاف (رفع موقّع إلى Cloudinary)"
-              onUploaded={(asset) => setCoverAsset(asset)}
+          <h2 className="text-base font-bold text-ink">
+            حجز جلسة تصوير احترافي للعقار
+          </h2>
+          <form onSubmit={handleBookPhotography} className="grid gap-3 sm:grid-cols-2">
+            <Select
+              value={photoDistrict}
+              onChange={(e) => setPhotoDistrict(e.target.value)}
+            >
+              {KARBALA_DISTRICTS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+            <Input
+              type="date"
+              required
+              dir="ltr"
+              value={photoDate}
+              onChange={(e) => setPhotoDate(e.target.value)}
             />
-
-            {error ? (
-              <p className="rounded-2xl bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
-                {error}
-              </p>
-            ) : null}
-
-            <Button type="submit" variant="primary" disabled={saving}>
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <span>حفظ كمسودة</span>
-              )}
-            </Button>
+            <Input
+              placeholder="العنوان التفصيلي / أقرب نقطة دالة"
+              value={photoAddress}
+              onChange={(e) => setPhotoAddress(e.target.value)}
+            />
+            <Textarea
+              placeholder="ملاحظات إضافية..."
+              value={photoNotes}
+              onChange={(e) => setPhotoNotes(e.target.value)}
+              className="sm:col-span-2"
+            />
+            <div className="sm:col-span-2 flex gap-2">
+              <Button type="submit" variant="primary" size="sm" disabled={bookingBusy}>
+                {bookingBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                <span>تأكيد طلب التصوير</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowPhotoForm(false)}
+              >
+                إلغاء
+              </Button>
+            </div>
           </form>
         </Card>
       ) : null}
 
-      {/* Owner Listings */}
-      <div className="space-y-3">
-        <h2 className="text-lg font-bold text-ink">إعلاناتي العقارية</h2>
+      <Card className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-bold text-ink">
+            عقاراتي ({listings.length})
+          </h2>
+          <Link href="/properties/new">
+            <Button variant="secondary" size="sm">
+              + عقار جديد
+            </Button>
+          </Link>
+        </div>
+
         {listings.length === 0 ? (
           <EmptyState
             icon={<Building2 className="h-6 w-6" />}
-            title="لا توجد إعلانات أو مسودات مسجلة بعد"
-            description="يمكنك بدء حفظ مسودة عقار الآن. سيتوفر معالج الإضافة متعدد الخطوات الكامل وحجز التصوير في المرحلة الثانية."
+            title="لم تضف أي عقار بعد"
+            description="اضغط على «إضافة عقار جديد» لإنشاء إعلانك بخطوات واضحة مع رفع الصور."
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-3">
             {listings.map((item) => (
-              <Card key={item.id} className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <ModerationPill status={item.moderationStatus} />
-                  <AvailabilityPill status={item.availabilityStatus} />
+              <div
+                key={item.id}
+                className="flex flex-col gap-3 rounded-2xl border border-line p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-ink">{item.title}</h3>
+                    <ModerationPill status={item.moderationStatus} />
+                    <AvailabilityPill status={item.availabilityStatus} />
+                  </div>
+                  <p className="text-xs text-ink-secondary">
+                    {item.district} · {PROPERTY_PURPOSE_LABELS[item.purpose]} ·{" "}
+                    {PROPERTY_TYPE_LABELS[item.propertyType]} ·{" "}
+                    {formatAreaSqm(item.areaSqm)} · {formatPriceIqd(item.priceIqd)}
+                  </p>
+                  {item.moderationNotes ? (
+                    <p className="text-xs text-rose-600 dark:text-rose-400">
+                      ملاحظة الإدارة: {item.moderationNotes}
+                    </p>
+                  ) : null}
                 </div>
-                <h3 className="text-base font-bold text-ink">{item.title}</h3>
-                <div className="flex flex-wrap items-center justify-between text-xs text-ink-secondary">
-                  <span>
-                    {item.district} · {formatAreaSqm(item.areaSqm)}
-                  </span>
-                  <span className="font-bold text-navy dark:text-gold tabular-nums">
-                    {formatPriceIqd(item.priceIqd)}
-                  </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={item.availabilityStatus}
+                    disabled={busyId === item.id}
+                    onChange={(e) =>
+                      void updateListing(
+                        item.id,
+                        { availabilityStatus: e.target.value as AvailabilityStatus },
+                        "تم تحديث حالة توفر العقار."
+                      )
+                    }
+                    className="h-9 w-32 text-xs"
+                  >
+                    {Object.entries(AVAILABILITY_LABELS_AR).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </Select>
+
+                  {item.moderationStatus === "draft" ||
+                  item.moderationStatus === "changes_requested" ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={busyId === item.id}
+                      onClick={() =>
+                        void updateListing(
+                          item.id,
+                          { submitAction: "submit" },
+                          "تم إرسال الإعلان للمراجعة."
+                        )
+                      }
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>إرسال للمراجعة</span>
+                    </Button>
+                  ) : null}
+
+                  <Link href={`/properties/${item.id}/edit`}>
+                    <Button size="sm" variant="secondary">
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>تعديل</span>
+                    </Button>
+                  </Link>
+
+                  {item.moderationStatus !== "approved" ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busyId === item.id}
+                      onClick={() => void deleteDraft(item.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
-              </Card>
+              </div>
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Phase 2 Structural Placeholders */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card className="space-y-2">
-          <div className="flex items-center gap-2 text-ink">
-            <Camera className="h-4 w-4 text-gold" />
-            <h3 className="text-sm font-bold">حجز التصوير الاحترافي</h3>
+      {bookings.length > 0 ? (
+        <Card className="space-y-3">
+          <h2 className="text-base font-bold text-ink">
+            طلبات التصوير الاحترافي ({bookings.length})
+          </h2>
+          <div className="space-y-2">
+            {bookings.map((b) => (
+              <div
+                key={b.id}
+                className="flex items-center justify-between rounded-2xl border border-line p-3 text-xs"
+              >
+                <div>
+                  <p className="font-semibold text-ink">
+                    {b.district} · {b.preferredDate}
+                  </p>
+                  <p className="text-ink-muted">{b.addressDetails}</p>
+                </div>
+                <Badge tone={b.status === "completed" ? "success" : "warning"}>
+                  {b.status}
+                </Badge>
+              </div>
+            ))}
           </div>
-          <p className="text-xs leading-relaxed text-ink-secondary">
-            سيُتاح نموذج حجز موعد المصور وربطه بباقة الـ 25,000 د.ع مباشرة من
-            هنا في المرحلة الثانية.
-          </p>
         </Card>
-
-        <Card className="space-y-2">
-          <h3 className="text-sm font-bold text-ink">تأكيد توفر العقار الدوري</h3>
-          <p className="text-xs leading-relaxed text-ink-secondary">
-            تبقى إعلاناتك فعالة حتى إتمام البيع أو الإيجار مع تذكير دوري لتأكيد
-            التوفر وتحديث الحالة.
-          </p>
-        </Card>
-      </div>
+      ) : null}
 
       <FcmPermissionCard />
     </DashboardShell>
@@ -414,7 +397,7 @@ function OwnerDashboardContent({ profile }: { profile: UserProfile }) {
 
 export default function OwnerDashboardPage() {
   return (
-    <RoleGate allowedRoles={["owner", "super_admin"]}>
+    <RoleGate allowedRoles={["owner"]}>
       {(profile) => <OwnerDashboardContent profile={profile} />}
     </RoleGate>
   );

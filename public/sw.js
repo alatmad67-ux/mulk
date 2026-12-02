@@ -43,6 +43,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/dashboard") ||
+    url.pathname.startsWith("/conversations") ||
     url.pathname.startsWith("/profile") ||
     url.pathname.startsWith("/notifications")
   ) {

@@ -3,8 +3,19 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { doc, updateDoc } from "firebase/firestore";
-import { CheckCircle2, Loader2, Moon, Sun, UserCircle2 } from "lucide-react";
-import { ROLE_LABELS_AR } from "@/lib/auth/roles";
+import {
+  CheckCircle2,
+  FileText,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  Moon,
+  PhoneCall,
+  ShieldCheck,
+  Sun,
+  UserCircle2,
+} from "lucide-react";
+import { getDashboardPathForRole, ROLE_LABELS_AR } from "@/lib/auth/roles";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -16,12 +27,15 @@ import { Input } from "@/components/ui/input";
 import { FcmPermissionCard } from "@/components/notifications/fcm-permission-card";
 
 export default function ProfilePage() {
-  const { profile, firebaseUser, refreshProfile } = useAuth();
+  const { profile, firebaseUser, refreshProfile, logout } = useAuth();
   const { preference, setTheme } = useTheme();
   const [displayNameDraft, setDisplayNameDraft] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [legalTab, setLegalTab] = useState<"terms" | "privacy" | "contact">(
+    "terms"
+  );
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
@@ -144,13 +158,34 @@ export default function ProfilePage() {
               </p>
             ) : null}
 
-            <Button type="submit" variant="primary" size="sm" disabled={saving}>
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <span>حفظ التغييرات</span>
-              )}
-            </Button>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button type="submit" variant="primary" size="sm" disabled={saving}>
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <span>حفظ التغييرات</span>
+                )}
+              </Button>
+              <Link href={getDashboardPathForRole(profile.role)}>
+                <Button type="button" variant="secondary" size="sm">
+                  <LayoutDashboard className="h-4 w-4" />
+                  <span>
+                    {profile.role === "super_admin"
+                      ? "لوحة المدير العام"
+                      : "لوحة التحكم"}
+                  </span>
+                </Button>
+              </Link>
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => void logout()}
+              >
+                <LogOut className="h-4 w-4" />
+                <span>تسجيل الخروج</span>
+              </Button>
+            </div>
           </form>
         </Card>
       ) : (
@@ -170,6 +205,80 @@ export default function ProfilePage() {
       )}
 
       <FcmPermissionCard />
+
+      {/* Legal, Privacy & Support (replaces traditional footer) */}
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-gold" />
+            <h2 className="text-base font-bold text-ink">
+              السياسات والشروط والتواصل
+            </h2>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { key: "terms", label: "الشروط والأحكام", icon: FileText },
+                { key: "privacy", label: "سياسة الخصوصية", icon: ShieldCheck },
+                { key: "contact", label: "التواصل والدعم", icon: PhoneCall },
+              ] as const
+            ).map((tab) => (
+              <Button
+                key={tab.key}
+                type="button"
+                size="sm"
+                variant={legalTab === tab.key ? "primary" : "secondary"}
+                onClick={() => setLegalTab(tab.key)}
+              >
+                <tab.icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {legalTab === "terms" ? (
+          <div className="space-y-2 rounded-2xl bg-surface-muted/60 p-4 text-xs leading-relaxed text-ink-secondary">
+            <p className="font-semibold text-ink">شروط استخدام منصة مُلك</p>
+            <p>
+              تخضع جميع الإعلانات العقارية في منصة مُلك | عقارات كربلاء المقدسة
+              للمراجعة قبل النشر. يلتزم المعلن بصحة السعر والمساحة والموقع
+              والسند، كما تُدار إعلانات الملاك الأفراد عبر فريق مُلك لضمان
+              موثوقية المعاينات والصفقات.
+            </p>
+          </div>
+        ) : legalTab === "privacy" ? (
+          <div className="space-y-2 rounded-2xl bg-surface-muted/60 p-4 text-xs leading-relaxed text-ink-secondary">
+            <p className="font-semibold text-ink">سياسة الخصوصية</p>
+            <p>
+              تُستخدم بيانات الحساب ورقم الهاتف للتواصل بشأن العقارات والمعاينات
+              والإشعارات داخل المنصة فقط، ولا تُشارك مع أطراف خارجية غير معنية
+              بالصفقة. الجلسات محمية بملفات تعريف ارتباط مشفرة (`HttpOnly`).
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2 rounded-2xl bg-surface-muted/60 p-4 text-xs leading-relaxed text-ink-secondary">
+            <p className="font-semibold text-ink">تواصل مع إدارة مُلك — كربلاء المقدسة</p>
+            <p>
+              للاستفسارات التجارية، اعتماد المكاتب العقارية، أو طلبات التصوير
+              الاحترافي، يمكنك فتح محادثة مباشرة مع الإدارة من قسم المحادثات أو
+              مراجعة الباقات المتاحة.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Link href="/conversations">
+                <Button size="sm" variant="secondary">
+                  مراسلة الإدارة
+                </Button>
+              </Link>
+              <Link href="/packages">
+                <Button size="sm" variant="ghost">
+                  الباقات والتصوير
+                </Button>
+              </Link>
+            </div>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

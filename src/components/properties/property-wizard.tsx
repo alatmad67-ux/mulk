@@ -1,0 +1,738 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  LocateFixed,
+  Loader2,
+  Save,
+  Send,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import {
+  KARBALA_DEED_TYPES,
+  KARBALA_DISTRICTS,
+  KARBALA_PROPERTY_FEATURES,
+  PROPERTY_PURPOSE_LABELS,
+  PROPERTY_TYPE_LABELS,
+} from "@/lib/constants/karbala";
+import { DEFAULT_AD_PACKAGES } from "@/lib/constants/packages";
+import { getDashboardPathForRole } from "@/lib/auth/roles";
+import { cn, formatPriceIqd } from "@/lib/utils";
+import type {
+  PackageCode,
+  PropertyListing,
+  PropertyPurpose,
+  PropertyType,
+  UserProfile,
+} from "@/types/domain";
+import {
+  CloudinaryUploadField,
+  type UploadedCloudinaryAsset,
+} from "@/components/ui/cloudinary-upload-field";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input, Select, Textarea } from "@/components/ui/input";
+
+interface PropertyWizardProps {
+  profile: UserProfile;
+  initialProperty?: PropertyListing;
+  initialImages?: UploadedCloudinaryAsset[];
+}
+
+const STEPS = [
+  "الأساسيات",
+  "الموقع",
+  "المواصفات",
+  "الصور والوصف",
+  "الباقة والنشر",
+];
+
+export function PropertyWizard({
+  profile,
+  initialProperty,
+  initialImages = [],
+}: PropertyWizardProps) {
+  const router = useRouter();
+  const isEditing = Boolean(initialProperty);
+  const isAdmin = profile.role === "super_admin";
+
+  const [step, setStep] = useState(0);
+  const [purpose, setPurpose] = useState<PropertyPurpose>(
+    initialProperty?.purpose ?? "sale"
+  );
+  const [propertyType, setPropertyType] = useState<PropertyType>(
+    initialProperty?.propertyType ?? "house"
+  );
+  const [title, setTitle] = useState(initialProperty?.title ?? "");
+  const [deedType, setDeedType] = useState(
+    initialProperty?.deedType ?? KARBALA_DEED_TYPES[0]
+  );
+
+  const [district, setDistrict] = useState<string>(
+    initialProperty?.district ?? KARBALA_DISTRICTS[0]
+  );
+  const [addressDetails, setAddressDetails] = useState(
+    initialProperty?.addressDetails ?? ""
+  );
+  const [lat, setLat] = useState(
+    initialProperty?.location?.lat ? String(initialProperty.location.lat) : ""
+  );
+  const [lng, setLng] = useState(
+    initialProperty?.location?.lng ? String(initialProperty.location.lng) : ""
+  );
+
+  const [priceIqd, setPriceIqd] = useState(
+    initialProperty ? String(initialProperty.priceIqd) : ""
+  );
+  const [areaSqm, setAreaSqm] = useState(
+    initialProperty ? String(initialProperty.areaSqm) : ""
+  );
+  const [bedrooms, setBedrooms] = useState(
+    initialProperty?.bedrooms !== null && initialProperty?.bedrooms !== undefined
+      ? String(initialProperty.bedrooms)
+      : ""
+  );
+  const [bathrooms, setBathrooms] = useState(
+    initialProperty?.bathrooms !== null && initialProperty?.bathrooms !== undefined
+      ? String(initialProperty.bathrooms)
+      : ""
+  );
+  const [floors, setFloors] = useState(
+    initialProperty?.floors !== null && initialProperty?.floors !== undefined
+      ? String(initialProperty.floors)
+      : ""
+  );
+  const [frontageMeters, setFrontageMeters] = useState(
+    initialProperty?.frontageMeters !== null &&
+      initialProperty?.frontageMeters !== undefined
+      ? String(initialProperty.frontageMeters)
+      : ""
+  );
+  const [features, setFeatures] = useState<string[]>(
+    initialProperty?.features ?? []
+  );
+
+  const [description, setDescription] = useState(
+    initialProperty?.description ?? ""
+  );
+  const [images, setImages] = useState<UploadedCloudinaryAsset[]>(initialImages);
+
+  const [packageCode, setPackageCode] = useState<PackageCode>(
+    initialProperty?.packageCode ?? "basic_listing"
+  );
+  const [isFeatured, setIsFeatured] = useState<boolean>(
+    initialProperty?.isFeatured ?? false
+  );
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  const showResidentialRooms =
+    propertyType === "house" ||
+    propertyType === "apartment" ||
+    propertyType === "villa";
+  const showFloors = propertyType !== "land";
+
+  function toggleFeature(feat: string) {
+    setFeatures((prev) =>
+      prev.includes(feat) ? prev.filter((f) => f !== feat) : [...prev, feat]
+    );
+  }
+
+  function handleDetectLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("المتصفح لا يدعم تحديد الموقع الجغرافي.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(pos.coords.latitude.toFixed(6));
+        setLng(pos.coords.longitude.toFixed(6));
+        setLocating(false);
+      },
+      () => {
+        setError("تعذر الحصول على الموقع؛ يمكنك المتابعة بدون إحداثيات.");
+        setLocating(false);
+      },
+      { timeout: 10000 }
+    );
+  }
+
+  async function submitProperty(action: "draft" | "submit" | "publish_direct") {
+    setError(null);
+    if (title.trim().length < 4) {
+      setError("يرجى إدخال عنوان واضح للعقار (4 أحرف على الأقل).");
+      setStep(0);
+      return;
+    }
+    if (!Number(priceIqd) || !Number(areaSqm)) {
+      setError("يرجى إدخال السعر والمساحة بشكل صحيح.");
+      setStep(2);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload = {
+        title: title.trim(),
+        description: description.trim(),
+        purpose,
+        propertyType,
+        district,
+        addressDetails: addressDetails.trim(),
+        lat: lat ? Number(lat) : null,
+        lng: lng ? Number(lng) : null,
+        priceIqd: Number(priceIqd),
+        areaSqm: Number(areaSqm),
+        bedrooms: showResidentialRooms && bedrooms ? Number(bedrooms) : null,
+        bathrooms: showResidentialRooms && bathrooms ? Number(bathrooms) : null,
+        floors: showFloors && floors ? Number(floors) : null,
+        frontageMeters: frontageMeters ? Number(frontageMeters) : null,
+        deedType,
+        features,
+        packageCode,
+        isFeatured: isAdmin ? isFeatured : false,
+        submitAction: action,
+        images,
+      };
+
+      const res = await fetch(
+        isEditing ? `/api/properties/${initialProperty!.id}` : "/api/properties",
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const json = (await res.json()) as {
+        ok?: boolean;
+        id?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || "تعذر حفظ بيانات العقار.");
+      }
+
+      if (action === "publish_direct" && json.id) {
+        router.push(`/properties/${json.id}`);
+      } else {
+        router.push(getDashboardPathForRole(profile.role));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "حدث خطأ غير متوقع.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Stepper */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {STEPS.map((label, idx) => {
+          const active = idx === step;
+          const completed = idx < step;
+          return (
+            <button
+              key={label}
+              type="button"
+              onClick={() => setStep(idx)}
+              className={cn(
+                "flex shrink-0 items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer",
+                active
+                  ? "border-gold bg-gold-soft text-ink"
+                  : completed
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-line bg-surface text-ink-muted"
+              )}
+            >
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold">
+                {idx + 1}
+              </span>
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <Card className="space-y-5">
+        {step === 0 ? (
+          <div className="space-y-4">
+            <h2 className="text-lg font-bold text-ink">1. البيانات الأساسية</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  نوع العرض
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["sale", "rent"] as const).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPurpose(p)}
+                      className={cn(
+                        "rounded-2xl border py-2.5 text-sm font-semibold transition-all cursor-pointer",
+                        purpose === p
+                          ? "border-gold bg-gold-soft text-ink"
+                          : "border-line bg-surface text-ink-secondary"
+                      )}
+                    >
+                      {PROPERTY_PURPOSE_LABELS[p]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  نوع العقار
+                </label>
+                <Select
+                  value={propertyType}
+                  onChange={(e) => setPropertyType(e.target.value as PropertyType)}
+                >
+                  {Object.entries(PROPERTY_TYPE_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                عنوان الإعلان *
+              </label>
+              <Input
+                required
+                placeholder="مثال: دار سكنية حديثة في حي الحسين 200 م²"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                نوع السند / الطابو
+              </label>
+              <Select
+                value={deedType}
+                onChange={(e) => setDeedType(e.target.value)}
+              >
+                {KARBALA_DEED_TYPES.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        ) : null}
+
+        {step === 1 ? (
+          <div className="space-y-4">
+            <h2 className="text-lg font-bold text-ink">2. الموقع في كربلاء المقدسة</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  المنطقة / الحي *
+                </label>
+                <Select
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                >
+                  {KARBALA_DISTRICTS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  أقرب نقطة دالة / العنوان التفصيلي
+                </label>
+                <Input
+                  placeholder="قرب تقاطع... / شارع..."
+                  value={addressDetails}
+                  onChange={(e) => setAddressDetails(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-line bg-surface-muted/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink">
+                  الإحداثيات الجغرافية (اختياري)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={locating}
+                  onClick={handleDetectLocation}
+                >
+                  {locating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <LocateFixed className="h-3.5 w-3.5 text-gold" />
+                  )}
+                  <span>تحديد موقعي الحالي</span>
+                </Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  dir="ltr"
+                  placeholder="خط العرض (Lat)"
+                  value={lat}
+                  onChange={(e) => setLat(e.target.value)}
+                />
+                <Input
+                  dir="ltr"
+                  placeholder="خط الطول (Lng)"
+                  value={lng}
+                  onChange={(e) => setLng(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {step === 2 ? (
+          <div className="space-y-4">
+            <h2 className="text-lg font-bold text-ink">3. السعر والمساحة والمواصفات</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  السعر بالدينار العراقي (IQD) *
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  placeholder="250000000"
+                  value={priceIqd}
+                  onChange={(e) => setPriceIqd(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  المساحة (م²) *
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  dir="ltr"
+                  placeholder="200"
+                  value={areaSqm}
+                  onChange={(e) => setAreaSqm(e.target.value)}
+                />
+              </div>
+
+              {showResidentialRooms ? (
+                <>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                      غرف النوم
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      dir="ltr"
+                      value={bedrooms}
+                      onChange={(e) => setBedrooms(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                      الحمامات
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      dir="ltr"
+                      value={bathrooms}
+                      onChange={(e) => setBathrooms(e.target.value)}
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              {showFloors ? (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                    عدد الطوابق
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    dir="ltr"
+                    value={floors}
+                    onChange={(e) => setFloors(e.target.value)}
+                  />
+                </div>
+              ) : null}
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  الواجهة (متر)
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  value={frontageMeters}
+                  onChange={(e) => setFrontageMeters(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-ink-secondary">
+                المزايا الإضافية
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {KARBALA_PROPERTY_FEATURES.map((feat) => {
+                  const selected = features.includes(feat);
+                  return (
+                    <button
+                      key={feat}
+                      type="button"
+                      onClick={() => toggleFeature(feat)}
+                      className={cn(
+                        "rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+                        selected
+                          ? "border-gold bg-gold-soft text-ink"
+                          : "border-line bg-surface text-ink-secondary hover:border-line-strong"
+                      )}
+                    >
+                      {feat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {step === 3 ? (
+          <div className="space-y-4">
+            <h2 className="text-lg font-bold text-ink">4. الصور والوصف</h2>
+            <CloudinaryUploadField
+              purpose="property"
+              label="رفع صور العقار إلى Cloudinary (الصورة الأولى هي الغلاف)"
+              onUploaded={(asset) => setImages((prev) => [...prev, asset])}
+            />
+
+            {images.length > 0 ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {images.map((img, idx) => (
+                  <div
+                    key={img.publicId || img.secureUrl}
+                    className="relative overflow-hidden rounded-2xl border border-line bg-surface-muted"
+                  >
+                    <div className="relative aspect-[4/3]">
+                      <Image
+                        src={img.secureUrl}
+                        alt={`صورة ${idx + 1}`}
+                        fill
+                        className="object-cover"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between px-2 py-1.5 text-[11px]">
+                      <span className="font-medium text-ink-secondary">
+                        {idx === 0 ? "غلاف" : `#${idx + 1}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImages((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-rose-600 hover:text-rose-700 cursor-pointer"
+                        aria-label="حذف الصورة"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                الوصف التفصيلي للعقار
+              </label>
+              <Textarea
+                placeholder="اذكر تفاصيل البناء، الواجهة، الخدمات القريبة، وشروط البيع أو الإيجار..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {step === 4 ? (
+          <div className="space-y-5">
+            <h2 className="text-lg font-bold text-ink">5. الباقة والمراجعة النهائية</h2>
+
+            {!isAdmin ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {DEFAULT_AD_PACKAGES.map((pkg) => {
+                  const active = packageCode === pkg.code;
+                  return (
+                    <button
+                      key={pkg.code}
+                      type="button"
+                      onClick={() => setPackageCode(pkg.code)}
+                      className={cn(
+                        "rounded-2xl border p-4 text-right transition-all cursor-pointer space-y-1.5",
+                        active
+                          ? "border-gold bg-gold-soft/60 ring-1 ring-gold/40"
+                          : "border-line bg-surface"
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-ink">
+                          {pkg.nameAr}
+                        </span>
+                        <span className="text-sm font-bold text-gold tabular-nums">
+                          {formatPriceIqd(pkg.priceIqd)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-ink-secondary">
+                        {pkg.descriptionAr}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-gold/30 bg-gold-soft/40 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-ink">
+                  <Sparkles className="h-4 w-4 text-gold" />
+                  <span>صلاحيات المدير العام</span>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isFeatured}
+                    onChange={(e) => setIsFeatured(e.target.checked)}
+                    className="h-4 w-4 accent-gold"
+                  />
+                  <span>تمييز العقار في قسم «العقارات المميزة»</span>
+                </label>
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-line bg-surface-muted/50 p-4 text-xs space-y-1.5">
+              <p className="font-bold text-ink">{title || "بدون عنوان"}</p>
+              <p className="text-ink-secondary">
+                {PROPERTY_PURPOSE_LABELS[purpose]} · {PROPERTY_TYPE_LABELS[propertyType]} ·{" "}
+                {district} · {areaSqm || 0} م²
+              </p>
+              <p className="font-semibold text-gold tabular-nums">
+                {priceIqd ? formatPriceIqd(Number(priceIqd)) : "—"}
+              </p>
+              <p className="text-ink-muted">عدد الصور المرفوعة: {images.length}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {error ? (
+          <div className="flex items-start gap-2 rounded-2xl bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        {/* Navigation & Submit */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="flex items-center gap-2">
+            {step > 0 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setStep((s) => Math.max(0, s - 1))}
+              >
+                <ArrowRight className="h-4 w-4" />
+                <span>السابق</span>
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {step < STEPS.length - 1 ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
+              >
+                <span>التالي</span>
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => void submitProperty("draft")}
+                >
+                  <Save className="h-4 w-4" />
+                  <span>حفظ كمسودة</span>
+                </Button>
+                {isAdmin ? (
+                  <Button
+                    type="button"
+                    variant="gold"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={() => void submitProperty("publish_direct")}
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4" />
+                    )}
+                    <span>نشر مباشر</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={() => void submitProperty("submit")}
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    <span>إرسال للمراجعة والنشر</span>
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}

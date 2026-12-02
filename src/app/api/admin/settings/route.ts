@@ -8,6 +8,7 @@ import type { AdPackageConfig, PlatformSettings } from "@/types/domain";
 interface UpdateSettingsBody {
   packages?: unknown;
   availabilityReminderDays?: unknown;
+  karbalaDistricts?: unknown;
   paymentGateways?: {
     manualEnabled?: boolean;
     electronicEnabled?: boolean;
@@ -86,10 +87,18 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const nextDistricts = Array.isArray(body.karbalaDistricts)
+    ? body.karbalaDistricts
+        .map((d) => String(d ?? "").trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 60)
+    : current.karbalaDistricts;
+
   const nowIso = new Date().toISOString();
   const nextSettings: PlatformSettings = {
     ...current,
     packages: nextPackages,
+    karbalaDistricts: nextDistricts.length > 0 ? nextDistricts : current.karbalaDistricts,
     availabilityReminderDays: Math.round(reminderDays),
     paymentGateways: {
       manualEnabled:

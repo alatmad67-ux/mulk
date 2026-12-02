@@ -3,14 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell,
   Building2,
-  ClipboardList,
   Home,
-  LayoutDashboard,
   LogIn,
+  MessageSquare,
+  PlusCircle,
+  UserCircle2,
 } from "lucide-react";
-import { getDashboardPathForRole } from "@/lib/auth/roles";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/auth-provider";
 
@@ -19,17 +18,23 @@ export function MobileBottomNav() {
   const { profile } = useAuth();
 
   const items = [
-    { href: "/", label: "الرئيسية", icon: Home },
-    { href: "/properties", label: "العقارات", icon: Building2 },
-    { href: "/request-property", label: "اطلب عقاراً", icon: ClipboardList },
-    { href: "/notifications", label: "الإشعارات", icon: Bell },
+    { href: "/", label: "الرئيسية", icon: Home, accent: false },
+    { href: "/properties", label: "العقارات", icon: Building2, accent: false },
+    { href: "/properties/new", label: "إضافة", icon: PlusCircle, accent: true },
+    {
+      href: "/conversations",
+      label: "المحادثات",
+      icon: MessageSquare,
+      accent: false,
+    },
     profile
       ? {
-          href: getDashboardPathForRole(profile.role),
-          label: "لوحتي",
-          icon: LayoutDashboard,
+          href: "/profile",
+          label: "حسابي",
+          icon: UserCircle2,
+          accent: false,
         }
-      : { href: "/auth/login", label: "دخول", icon: LogIn },
+      : { href: "/auth/login", label: "دخول", icon: LogIn, accent: false },
   ];
 
   return (
@@ -43,7 +48,11 @@ export function MobileBottomNav() {
           const active =
             item.href === "/"
               ? pathname === "/"
-              : pathname.startsWith(item.href);
+              : item.href === "/properties"
+                ? pathname === "/properties" ||
+                  (pathname.startsWith("/properties/") &&
+                    pathname !== "/properties/new")
+                : pathname.startsWith(item.href);
 
           return (
             <Link
@@ -57,7 +66,9 @@ export function MobileBottomNav() {
               <span
                 className={cn(
                   "flex h-7 w-11 items-center justify-center rounded-full transition-colors",
-                  active && "bg-gold-soft"
+                  item.accent
+                    ? "bg-navy text-gold shadow-xs dark:bg-gold dark:text-[#070E19]"
+                    : active && "bg-gold-soft"
                 )}
               >
                 <Icon className="h-[18px] w-[18px]" />
