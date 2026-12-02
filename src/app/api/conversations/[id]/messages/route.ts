@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
 import { requireServerUser } from "@/lib/auth/server";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { dispatchNotification } from "@/lib/notifications/service";
 import type { ChatMessage, Conversation } from "@/types/domain";
+
+const ACTIVE_VIEWER_WINDOW_MS = 30_000;
 
 export async function POST(
   request: Request,
@@ -56,27 +59,40 @@ export async function POST(
     createdAt: nowIso,
   };
 
-  await Promise.all([
-    msgRef.set(message),
-    convRef.update({
-      lastMessageText: text,
-      lastMessageAt: nowIso,
-      updatedAt: nowIso,
-    }),
-  ]);
-
   const recipients = conv.participantUids.filter((u) => u !== auth.user.uid);
-  await Promise.all(
-    recipients.map((recipientUid) =>
-      dispatchNotification({
+  const convUpdates: Record<string, unknown> = {
+    lastMessageText: text,
+    lastMessageAt: nowIso,
+    lastSenderUid: auth.user.uid,
+    [`unreadCounts.${auth.user.uid}`]: 0,
+    [`activeViewers.${auth.user.uid}`]: nowIso,
+    updatedAt: nowIso,
+  };
+  for (const rUid of recipients) {
+    convUpdates[`unreadCounts.${rUid}`] = FieldValue.increment(1);
+  }
+
+  // Primary operation: persist message & conversation update
+  await Promise.all([msgRef.set(message), convRef.update(convUpdates)]);
+
+  // Secondary operation: notify recipients who are NOT actively viewing this chat
+  const nowMs = Date.now();
+  await Promise.allSettled(
+    recipients.map(async (recipientUid) => {
+      const lastViewedIso = conv.activeViewers?.[recipientUid];
+      const lastViewedMs = lastViewedIso ? Date.parse(lastViewedIso) : 0;
+      if (lastViewedMs && nowMs - lastViewedMs < ACTIVE_VIEWER_WINDOW_MS) {
+        return;
+      }
+      await dispatchNotification({
         recipientUid,
         eventType: "new_message",
         title: `رسالة من ${auth.user.profile.displayName}`,
         body: text.slice(0, 120),
         link: `/conversations/${id}`,
         dedupeKey: `msg_${msgRef.id}_${recipientUid}`,
-      })
-    )
+      });
+    })
   );
 
   return NextResponse.json(

@@ -195,6 +195,9 @@ export interface Conversation {
   officeId: string | null;
   lastMessageText: string;
   lastMessageAt: string;
+  lastSenderUid?: string | null;
+  unreadCounts?: Record<string, number>;
+  activeViewers?: Record<string, string>;
   createdByUid: string;
   createdAt: string;
   updatedAt: string;

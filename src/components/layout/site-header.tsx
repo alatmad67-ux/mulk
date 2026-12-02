@@ -1,10 +1,14 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { Bell, LayoutDashboard, LogIn, UserCircle2 } from "lucide-react";
 import { PRIMARY_NAV_ITEMS } from "@/lib/constants/navigation";
 import { getDashboardPathForRole, ROLE_LABELS_AR } from "@/lib/auth/roles";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import { getFirebaseDb } from "@/lib/firebase/client";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/auth-provider";
 import { MulkLogo } from "@/components/brand/mulk-logo";
@@ -13,7 +17,50 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 export function SiteHeader() {
   const pathname = usePathname();
   const { profile, loading } = useAuth();
+  const [unreadCount, setUnreadCount] = useState(0);
 
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+
+    fetch("/api/notifications", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { unreadCount?: number } | null) => {
+        if (active && typeof data?.unreadCount === "number") {
+          setUnreadCount(data.unreadCount);
+        }
+      })
+      .catch(() => {});
+
+    const db = getFirebaseDb();
+    if (!db) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const q = query(
+      collection(db, COLLECTIONS.NOTIFICATIONS),
+      where("recipientUid", "==", profile.uid)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        if (!active) return;
+        const unread = snap.docs.filter((d) => !d.data().isRead).length;
+        setUnreadCount(unread);
+      },
+      () => {}
+    );
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [profile]);
+
+  const effectiveUnread = profile ? unreadCount : 0;
   const dashboardHref = profile ? getDashboardPathForRole(profile.role) : "/dashboard";
 
   return (
@@ -57,11 +104,16 @@ export function SiteHeader() {
             href="/notifications"
             aria-label="الإشعارات"
             className={cn(
-              "flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-surface/80 text-ink-secondary hover:text-ink hover:border-line-strong transition-all",
+              "relative flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-surface/80 text-ink-secondary hover:text-ink hover:border-line-strong transition-all",
               pathname.startsWith("/notifications") && "border-gold/50 text-gold"
             )}
           >
             <Bell className="h-[18px] w-[18px]" />
+            {effectiveUnread > 0 ? (
+              <span className="absolute -top-1 -left-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-[#070E19] tabular-nums shadow-xs">
+                {effectiveUnread > 99 ? "99+" : effectiveUnread}
+              </span>
+            ) : null}
           </Link>
 
           {loading ? (

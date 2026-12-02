@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
 import { requireServerUser } from "@/lib/auth/server";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { dispatchNotification } from "@/lib/notifications/service";
-import type { Conversation, PropertyListing } from "@/types/domain";
+import type { Conversation, PropertyListing, UserProfile } from "@/types/domain";
 
 async function findSuperAdminUid(
   db: FirebaseFirestore.Firestore
@@ -25,21 +26,62 @@ export async function GET() {
   const admin = getAdminServices()!;
   const snap =
     auth.user.profile.role === "super_admin"
-      ? await admin.db
-          .collection(COLLECTIONS.CONVERSATIONS)
-          .orderBy("lastMessageAt", "desc")
-          .limit(60)
-          .get()
+      ? await admin.db.collection(COLLECTIONS.CONVERSATIONS).limit(100).get()
       : await admin.db
           .collection(COLLECTIONS.CONVERSATIONS)
           .where("participantUids", "array-contains", auth.user.uid)
-          .orderBy("lastMessageAt", "desc")
-          .limit(60)
+          .limit(100)
           .get();
 
-  const conversations = snap.docs.map(
-    (d) => ({ id: d.id, ...d.data() }) as Conversation
+  const rawConversations = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }) as Conversation)
+    .sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? ""));
+
+  // Gather unique other-party UIDs to enrich display names & avatars
+  const otherUids = Array.from(
+    new Set(
+      rawConversations
+        .map(
+          (c) =>
+            c.participantUids.find((u) => u !== auth.user.uid) ?? c.handlerUid
+        )
+        .filter(Boolean)
+    )
+  ).slice(0, 60);
+
+  const userMap = new Map<string, Partial<UserProfile>>();
+  await Promise.all(
+    otherUids.map(async (uid) => {
+      const uSnap = await admin.db.collection(COLLECTIONS.USERS).doc(uid).get();
+      if (uSnap.exists) {
+        const u = uSnap.data() as UserProfile;
+        userMap.set(uid, {
+          uid,
+          displayName: u.displayName,
+          photoURL: u.photoURL ?? null,
+          role: u.role,
+        });
+      }
+    })
   );
+
+  const conversations = rawConversations.map((c) => {
+    const otherUid =
+      c.participantUids.find((u) => u !== auth.user.uid) ?? c.handlerUid;
+    const other = userMap.get(otherUid);
+    return {
+      ...c,
+      unreadCount: c.unreadCounts?.[auth.user.uid] ?? 0,
+      otherParty: {
+        uid: otherUid,
+        displayName:
+          other?.displayName ??
+          (c.handlerType === "office" ? "مكتب عقاري" : "إدارة مُلك"),
+        photoURL: other?.photoURL ?? null,
+        role: other?.role ?? (c.handlerType === "office" ? "office" : "super_admin"),
+      },
+    };
+  });
 
   return NextResponse.json({ conversations });
 }
@@ -108,24 +150,24 @@ export async function POST(request: Request) {
   const customerUid = auth.user.uid;
   const participantUids = Array.from(new Set([customerUid, handlerUid]));
 
-  // Reuse existing conversation if present
   const existingSnap = await admin.db
     .collection(COLLECTIONS.CONVERSATIONS)
     .where("customerUid", "==", customerUid)
-    .where("propertyId", "==", propertyId)
-    .limit(5)
+    .limit(30)
     .get();
 
   const matchedExisting = existingSnap.docs.find((d) => {
     const data = d.data() as Conversation;
-    return data.handlerUid === handlerUid;
+    return (
+      (data.propertyId ?? null) === propertyId && data.handlerUid === handlerUid
+    );
   });
 
   const nowIso = new Date().toISOString();
 
   if (matchedExisting) {
     if (initialMessage) {
-      await admin.db.collection(COLLECTIONS.MESSAGES).add({
+      const msgRef = await admin.db.collection(COLLECTIONS.MESSAGES).add({
         conversationId: matchedExisting.id,
         participantUids,
         senderUid: customerUid,
@@ -136,8 +178,20 @@ export async function POST(request: Request) {
       await matchedExisting.ref.update({
         lastMessageText: initialMessage,
         lastMessageAt: nowIso,
+        lastSenderUid: customerUid,
+        [`unreadCounts.${handlerUid}`]: FieldValue.increment(1),
         updatedAt: nowIso,
       });
+      if (handlerUid !== customerUid) {
+        await dispatchNotification({
+          recipientUid: handlerUid,
+          eventType: "new_message",
+          title: `رسالة من ${auth.user.profile.displayName}`,
+          body: initialMessage.slice(0, 120),
+          link: `/conversations/${matchedExisting.id}`,
+          dedupeKey: `msg_${msgRef.id}_${handlerUid}`,
+        }).catch(() => {});
+      }
     }
     return NextResponse.json({
       ok: true,
@@ -163,6 +217,9 @@ export async function POST(request: Request) {
         ? `استفسار حول: ${propertyTitle}`
         : "محادثة جديدة مع إدارة مُلك"),
     lastMessageAt: nowIso,
+    lastSenderUid: customerUid,
+    unreadCounts:
+      handlerUid !== customerUid ? { [handlerUid]: 1, [customerUid]: 0 } : {},
     createdByUid: customerUid,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -170,8 +227,9 @@ export async function POST(request: Request) {
 
   await convRef.set(newConv);
 
+  let msgId = convRef.id;
   if (initialMessage) {
-    await admin.db.collection(COLLECTIONS.MESSAGES).add({
+    const msgRef = await admin.db.collection(COLLECTIONS.MESSAGES).add({
       conversationId: convRef.id,
       participantUids,
       senderUid: customerUid,
@@ -179,6 +237,7 @@ export async function POST(request: Request) {
       body: initialMessage,
       createdAt: nowIso,
     });
+    msgId = msgRef.id;
   }
 
   if (handlerUid !== customerUid) {
@@ -190,8 +249,8 @@ export async function POST(request: Request) {
         initialMessage ||
         `استفسار جديد من ${auth.user.profile.displayName}${propertyTitle ? ` حول ${propertyTitle}` : ""}.`,
       link: `/conversations/${convRef.id}`,
-      dedupeKey: `conv_new_${convRef.id}`,
-    });
+      dedupeKey: `conv_new_${convRef.id}_${msgId}`,
+    }).catch(() => {});
   }
 
   return NextResponse.json(

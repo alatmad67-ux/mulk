@@ -1,16 +1,17 @@
 "use client";
 
-import { Suspense, use, useEffect, useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
 import {
-  collection,
-  doc,
-  onSnapshot,
-  orderBy,
-  query,
-  where,
-} from "firebase/firestore";
-import { ArrowRight, Loader2, Send } from "lucide-react";
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { AlertCircle, ArrowRight, Loader2, Send, UserCircle2 } from "lucide-react";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
 import { cn, formatArabicDate } from "@/lib/utils";
@@ -20,6 +21,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
+interface OtherPartyInfo {
+  uid: string;
+  displayName: string;
+  photoURL: string | null;
+}
+
 function ConversationDetailContent({
   params,
 }: {
@@ -28,73 +35,185 @@ function ConversationDetailContent({
   const { id } = use(params);
   const { profile, loading: authLoading } = useAuth();
   const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [otherParty, setOtherParty] = useState<OtherPartyInfo | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadingChat, setLoadingChat] = useState(true);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const listRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const initialScrolledRef = useRef(false);
+
+  const isNearBottom = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 110;
+  }, []);
+
+  const scrollToBottom = useCallback((smooth = true) => {
+    bottomRef.current?.scrollIntoView({
+      behavior: smooth ? "smooth" : "auto",
+    });
+  }, []);
+
+  const fetchFromServer = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/conversations/${id}`, {
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        conversation?: Conversation;
+        otherParty?: OtherPartyInfo;
+        messages?: ChatMessage[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || "تعذر تحميل المحادثة.");
+      }
+      if (json.conversation) setConversation(json.conversation);
+      if (json.otherParty) setOtherParty(json.otherParty);
+      if (Array.isArray(json.messages)) {
+        const shouldScroll = !initialScrolledRef.current || isNearBottom();
+        setMessages(json.messages);
+        if (shouldScroll) {
+          initialScrolledRef.current = true;
+          setTimeout(() => scrollToBottom(false), 40);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر تحميل المحادثة.");
+    } finally {
+      setLoadingChat(false);
+    }
+  }, [id, isNearBottom, scrollToBottom]);
 
   useEffect(() => {
-    const db = getFirebaseDb();
-    if (!db || !profile) return;
+    if (authLoading || !profile) return;
+    let active = true;
 
-    const unsubConv = onSnapshot(
-      doc(db, COLLECTIONS.CONVERSATIONS, id),
-      (snap) => {
-        if (snap.exists()) {
-          setConversation({ id: snap.id, ...snap.data() } as Conversation);
+    fetch(`/api/conversations/${id}`, { cache: "no-store" })
+      .then(async (res) => {
+        const json = (await res.json()) as {
+          conversation?: Conversation;
+          otherParty?: OtherPartyInfo;
+          messages?: ChatMessage[];
+          error?: string;
+        };
+        if (!res.ok) throw new Error(json.error || "تعذر تحميل المحادثة.");
+        if (!active) return;
+        if (json.conversation) setConversation(json.conversation);
+        if (json.otherParty) setOtherParty(json.otherParty);
+        if (Array.isArray(json.messages)) {
+          setMessages(json.messages);
+          initialScrolledRef.current = true;
+          setTimeout(() => scrollToBottom(false), 40);
         }
-      },
-      () => {}
-    );
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "تعذر تحميل المحادثة.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingChat(false);
+      });
 
-    const msgQuery =
-      profile.role === "super_admin"
-        ? query(
-            collection(db, COLLECTIONS.MESSAGES),
-            where("conversationId", "==", id),
-            orderBy("createdAt", "asc")
-          )
-        : query(
-            collection(db, COLLECTIONS.MESSAGES),
-            where("conversationId", "==", id),
-            where("participantUids", "array-contains", profile.uid),
-            orderBy("createdAt", "asc")
-          );
+    // Heartbeat so recipient sees active status & avoids noisy push alerts
+    const heartbeat = setInterval(() => {
+      void fetch(`/api/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "heartbeat" }),
+      }).catch(() => {});
+    }, 20000);
 
-    const unsubMsgs = onSnapshot(
-      msgQuery,
-      (snap) => {
-        setMessages(
-          snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatMessage)
-        );
-        setTimeout(() => {
-          bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-        }, 50);
-      },
-      () => {}
-    );
+    // Real-time Firestore listener (no orderBy to avoid composite-index failures)
+    const db = getFirebaseDb();
+    let unsubMsgs: (() => void) | null = null;
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+
+    if (db) {
+      const msgQuery =
+        profile.role === "super_admin"
+          ? query(
+              collection(db, COLLECTIONS.MESSAGES),
+              where("conversationId", "==", id)
+            )
+          : query(
+              collection(db, COLLECTIONS.MESSAGES),
+              where("conversationId", "==", id),
+              where("participantUids", "array-contains", profile.uid)
+            );
+
+      unsubMsgs = onSnapshot(
+        msgQuery,
+        (snap) => {
+          const sorted = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }) as ChatMessage)
+            .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+          const shouldScroll = isNearBottom();
+          setMessages(sorted);
+          if (shouldScroll) {
+            setTimeout(() => scrollToBottom(true), 50);
+          }
+          void fetch(`/api/conversations/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "mark_read" }),
+          }).catch(() => {});
+        },
+        () => {
+          // If client listener fails (e.g. composite index not deployed), poll safely
+          if (!fallbackTimer) {
+            fallbackTimer = setInterval(() => {
+              void fetchFromServer();
+            }, 3500);
+          }
+        }
+      );
+    }
 
     return () => {
-      unsubConv();
-      unsubMsgs();
+      active = false;
+      clearInterval(heartbeat);
+      if (fallbackTimer) clearInterval(fallbackTimer);
+      unsubMsgs?.();
+      void fetch(`/api/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "leave" }),
+      }).catch(() => {});
     };
-  }, [id, profile]);
+  }, [authLoading, profile, id, fetchFromServer, isNearBottom, scrollToBottom]);
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();
-    if (!text.trim()) return;
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
     setSending(true);
     setError(null);
     try {
       const res = await fetch(`/api/conversations/${id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: trimmed }),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as {
+        message?: ChatMessage;
+        error?: string;
+      };
       if (!res.ok) throw new Error(json.error || "تعذر إرسال الرسالة.");
       setText("");
+      if (json.message) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === json.message!.id)
+            ? prev
+            : [...prev, json.message!]
+        );
+      }
+      setTimeout(() => scrollToBottom(true), 40);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر الإرسال.");
     } finally {
@@ -102,7 +221,7 @@ function ConversationDetailContent({
     }
   }
 
-  if (authLoading) {
+  if (authLoading || loadingChat) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 pb-24">
         <div className="h-96 animate-pulse rounded-3xl bg-surface-muted" />
@@ -145,14 +264,31 @@ function ConversationDetailContent({
         ) : null}
       </div>
 
-      <Card className="flex flex-col h-[62vh] min-h-[380px] p-0 overflow-hidden">
-        <div className="border-b border-line px-4 py-3">
-          <h1 className="text-sm font-bold text-ink">
-            {conversation?.propertyTitle || "محادثة مع إدارة مُلك"}
-          </h1>
+      <Card className="flex flex-col h-[64vh] min-h-[400px] p-0 overflow-hidden">
+        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+          {otherParty?.photoURL ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={otherParty.photoURL}
+              alt={otherParty.displayName}
+              className="h-9 w-9 rounded-xl object-cover border border-line"
+            />
+          ) : (
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-navy text-gold">
+              <UserCircle2 className="h-5 w-5" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-bold text-ink">
+              {otherParty?.displayName || "محادثة"}
+            </h1>
+            <p className="truncate text-[11px] text-ink-muted">
+              {conversation?.propertyTitle || "استفسار في منصة مُلك"}
+            </p>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3">
           {messages.length === 0 ? (
             <p className="py-10 text-center text-xs text-ink-muted">
               ابدأ المحادثة بكتابة رسالتك أدناه.
@@ -193,9 +329,10 @@ function ConversationDetailContent({
         </div>
 
         {error ? (
-          <p className="px-4 py-1 text-xs text-rose-600 dark:text-rose-400">
-            {error}
-          </p>
+          <div className="flex items-center gap-1.5 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-400">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{error}</span>
+          </div>
         ) : null}
 
         <form

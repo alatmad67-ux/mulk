@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import {
   AVAILABILITY_LABELS_AR,
+  KARBALA_DISTRICTS,
   PROPERTY_PURPOSE_LABELS,
   PROPERTY_TYPE_LABELS,
 } from "@/lib/constants/karbala";
@@ -135,6 +136,15 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
   const [payTargetId, setPayTargetId] = useState("");
   const [payAmount, setPayAmount] = useState("10000");
   const [payRef, setPayRef] = useState("");
+
+  // User role management state
+  const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [nextUserRole, setNextUserRole] = useState<"customer" | "owner" | "office">("customer");
+  const [officeNameDraft, setOfficeNameDraft] = useState("");
+  const [officeDistrictDraft, setOfficeDistrictDraft] = useState<string>(KARBALA_DISTRICTS[0]);
+  const [officeLicenseDraft, setOfficeLicenseDraft] = useState("");
+  const [officeAddressDraft, setOfficeAddressDraft] = useState("");
+  const [confirmRoleOpen, setConfirmRoleOpen] = useState(false);
 
   const fetchOverviewData = useCallback(async () => {
     try {
@@ -711,44 +721,196 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
                 <h2 className="text-base font-bold text-ink">
                   المستخدمون ({data.users.length})
                 </h2>
+
+                {editingUser ? (
+                  <div className="rounded-2xl border border-gold/40 bg-gold-soft/30 p-4 space-y-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-ink">
+                        تعديل صلاحية: {editingUser.displayName} ({editingUser.email})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUser(null);
+                          setConfirmRoleOpen(false);
+                        }}
+                        className="text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        إغلاق
+                      </button>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-ink-secondary">
+                          نوع الحساب الجديد
+                        </label>
+                        <Select
+                          value={nextUserRole}
+                          onChange={(e) => {
+                            setNextUserRole(
+                              e.target.value as "customer" | "owner" | "office"
+                            );
+                            setConfirmRoleOpen(false);
+                          }}
+                        >
+                          <option value="customer">زبون (customer)</option>
+                          <option value="owner">صاحب عقار (owner)</option>
+                          <option value="office">مكتب عقاري (office)</option>
+                        </Select>
+                      </div>
+                    </div>
+
+                    {nextUserRole === "office" && !editingUser.officeId ? (
+                      <div className="grid gap-3 sm:grid-cols-2 rounded-xl border border-line bg-surface p-3">
+                        <Input
+                          placeholder="اسم المكتب العقاري *"
+                          value={officeNameDraft}
+                          onChange={(e) => setOfficeNameDraft(e.target.value)}
+                        />
+                        <Select
+                          value={officeDistrictDraft}
+                          onChange={(e) => setOfficeDistrictDraft(e.target.value)}
+                        >
+                          {KARBALA_DISTRICTS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </Select>
+                        <Input
+                          placeholder="رقم الإجازة العقارية (اختياري)"
+                          value={officeLicenseDraft}
+                          onChange={(e) => setOfficeLicenseDraft(e.target.value)}
+                        />
+                        <Input
+                          placeholder="العنوان التفصيلي (اختياري)"
+                          value={officeAddressDraft}
+                          onChange={(e) => setOfficeAddressDraft(e.target.value)}
+                        />
+                      </div>
+                    ) : null}
+
+                    {!confirmRoleOpen ? (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setConfirmRoleOpen(true)}
+                      >
+                        مراجعة وتأكيد التغيير
+                      </Button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/15 p-3">
+                        <span className="font-semibold text-amber-800 dark:text-amber-300">
+                          هل تؤكد تغيير صلاحية {editingUser.displayName} إلى{" "}
+                          {ROLE_LABELS_AR[nextUserRole]}؟
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={actionBusy === `role-${editingUser.uid}`}
+                          onClick={async () => {
+                            await runAction(
+                              `role-${editingUser.uid}`,
+                              `/api/admin/users/${editingUser.uid}`,
+                              "PATCH",
+                              {
+                                role: nextUserRole,
+                                ...(nextUserRole === "office" && !editingUser.officeId
+                                  ? {
+                                      officeDetails: {
+                                        name: officeNameDraft,
+                                        district: officeDistrictDraft,
+                                        licenseNumber: officeLicenseDraft,
+                                        address: officeAddressDraft,
+                                      },
+                                    }
+                                  : {}),
+                              },
+                              `تم تغيير صلاحية ${editingUser.displayName} إلى ${ROLE_LABELS_AR[nextUserRole]}.`
+                            );
+                            setEditingUser(null);
+                            setConfirmRoleOpen(false);
+                          }}
+                        >
+                          تأكيد الحفظ
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setConfirmRoleOpen(false)}
+                        >
+                          تراجع
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
                 <div className="space-y-2.5 max-h-[520px] overflow-y-auto">
                   {data.users.map((u) => (
                     <div
                       key={u.uid}
-                      className="flex items-center justify-between gap-2 rounded-2xl border border-line p-3 text-xs"
+                      className="flex flex-col gap-2 rounded-2xl border border-line p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-0.5">
                         <p className="font-bold text-ink truncate">
                           {u.displayName}{" "}
                           <Badge tone={u.role === "super_admin" ? "gold" : "neutral"}>
                             {ROLE_LABELS_AR[u.role]}
+                          </Badge>{" "}
+                          <Badge tone={u.accountStatus === "active" ? "success" : "warning"}>
+                            {u.accountStatus}
                           </Badge>
                         </p>
                         <p className="text-ink-muted truncate" dir="ltr">
-                          {u.email}
+                          {u.email} {u.phone ? `· ${u.phone}` : ""}
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          تاريخ التسجيل: {formatArabicDate(u.createdAt)}
                         </p>
                       </div>
                       {u.role !== "super_admin" ? (
-                        <Button
-                          size="sm"
-                          variant={u.accountStatus === "suspended" ? "primary" : "danger"}
-                          onClick={() =>
-                            void runAction(
-                              `usr-${u.uid}`,
-                              `/api/admin/users/${u.uid}`,
-                              "PATCH",
-                              {
-                                accountStatus:
-                                  u.accountStatus === "suspended"
-                                    ? "active"
-                                    : "suspended",
-                              },
-                              "تم تحديث حالة المستخدم."
-                            )
-                          }
-                        >
-                          {u.accountStatus === "suspended" ? "تفعيل" : "إيقاف"}
-                        </Button>
+                        <div className="flex shrink-0 flex-wrap gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setEditingUser(u);
+                              setNextUserRole(
+                                u.role === "owner" || u.role === "office"
+                                  ? u.role
+                                  : "customer"
+                              );
+                              setOfficeNameDraft("");
+                              setOfficeLicenseDraft("");
+                              setOfficeAddressDraft("");
+                              setConfirmRoleOpen(false);
+                            }}
+                          >
+                            تغيير الصلاحية
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={u.accountStatus === "suspended" ? "primary" : "danger"}
+                            onClick={() =>
+                              void runAction(
+                                `usr-${u.uid}`,
+                                `/api/admin/users/${u.uid}`,
+                                "PATCH",
+                                {
+                                  accountStatus:
+                                    u.accountStatus === "suspended"
+                                      ? "active"
+                                      : "suspended",
+                                },
+                                "تم تحديث حالة المستخدم."
+                              )
+                            }
+                          >
+                            {u.accountStatus === "suspended" ? "تفعيل" : "إيقاف"}
+                          </Button>
+                        </div>
                       ) : null}
                     </div>
                   ))}

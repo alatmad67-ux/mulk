@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -26,6 +25,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AvailabilityPill } from "@/components/ui/status-pill";
 import { PropertyDetailActions } from "@/components/properties/property-detail-actions";
+import { PropertyGallery } from "@/components/properties/property-gallery";
 
 async function PropertyDetailContent({
   paramsPromise,
@@ -128,43 +128,7 @@ async function PropertyDetailContent({
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
-          <Card className="overflow-hidden p-0">
-            <div className="relative aspect-[16/10] w-full bg-surface-muted">
-              {gallery[0] ? (
-                <Image
-                  src={gallery[0]}
-                  alt={property.title}
-                  fill
-                  priority
-                  className="object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-navy text-gold">
-                  <Building2 className="h-12 w-12" />
-                  <span className="text-sm text-white/80">
-                    لم تُرفع صور لهذا العقار بعد
-                  </span>
-                </div>
-              )}
-            </div>
-            {gallery.length > 1 ? (
-              <div className="grid grid-cols-4 gap-2 p-3">
-                {gallery.slice(1, 5).map((url, idx) => (
-                  <div
-                    key={url}
-                    className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-surface-muted"
-                  >
-                    <Image
-                      src={url}
-                      alt={`${property.title} - صورة ${idx + 2}`}
-                      fill
-                      className="object-cover"
-                    />
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </Card>
+          <PropertyGallery title={property.title} images={gallery} />
 
           <Card className="space-y-4">
             <div className="space-y-2">
