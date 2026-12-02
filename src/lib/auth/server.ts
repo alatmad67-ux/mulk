@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
+import { ensureSuperAdminBootstrap } from "@/lib/auth/bootstrap";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import type { UserProfile, UserRole } from "@/types/domain";
@@ -26,8 +27,12 @@ export async function getServerSessionUser(): Promise<AuthenticatedServerUser | 
       ? authHeader.slice(7).trim()
       : null;
 
-    let decoded: { uid: string; email?: string; email_verified?: boolean } | null =
-      null;
+    let decoded: {
+      uid: string;
+      email?: string;
+      email_verified?: boolean;
+      role?: unknown;
+    } | null = null;
 
     if (bearerToken) {
       decoded = await admin.auth.verifyIdToken(bearerToken, true);
@@ -46,12 +51,29 @@ export async function getServerSessionUser(): Promise<AuthenticatedServerUser | 
       .get();
 
     if (!userSnap.exists) return null;
-    const profile = userSnap.data() as UserProfile;
+    const rawProfile = userSnap.data() as UserProfile;
+
+    const email = (decoded.email ?? rawProfile.email ?? "").trim().toLowerCase();
+    const emailVerified = Boolean(
+      decoded.email_verified ?? rawProfile.emailVerified
+    );
+
+    const { profile } = await ensureSuperAdminBootstrap({
+      auth: admin.auth,
+      db: admin.db,
+      identity: {
+        uid: decoded.uid,
+        email,
+        emailVerified,
+        customClaimsRole: decoded.role,
+      },
+      existingProfile: rawProfile,
+    });
 
     return {
       uid: decoded.uid,
       email: decoded.email ?? profile.email,
-      emailVerified: Boolean(decoded.email_verified ?? profile.emailVerified),
+      emailVerified,
       profile,
     };
   } catch {

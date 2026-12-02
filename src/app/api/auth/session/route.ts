@@ -1,5 +1,9 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import {
+  ensureSuperAdminBootstrap,
+  isEligibleBootstrapIdentity,
+} from "@/lib/auth/bootstrap";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { isRegisterableRole } from "@/lib/auth/roles";
@@ -72,18 +76,11 @@ export async function POST(request: Request) {
       .collection(COLLECTIONS.SETTINGS)
       .doc("super_admin_lock");
 
-    const bootstrapUid = (process.env.BOOTSTRAP_SUPER_ADMIN_UID ?? "").trim();
-    const bootstrapEmail = (process.env.BOOTSTRAP_SUPER_ADMIN_EMAIL ?? "")
-      .trim()
-      .toLowerCase();
-
-    // If BOOTSTRAP_SUPER_ADMIN_UID is set, require exact Firebase Auth UID match (blocks email pre-hijacking).
-    // If both UID and email are set, BOTH must match; if only email is set, require verified email.
-    const matchesBootstrap =
-      emailVerified &&
-      (bootstrapUid
-        ? uid === bootstrapUid && (!bootstrapEmail || email === bootstrapEmail)
-        : Boolean(bootstrapEmail) && email === bootstrapEmail);
+    const matchesBootstrap = isEligibleBootstrapIdentity({
+      uid,
+      email,
+      emailVerified,
+    });
 
     const existingSnap = await userRef.get();
     let profile: UserProfile;
@@ -91,63 +88,25 @@ export async function POST(request: Request) {
 
     if (existingSnap.exists) {
       const existing = existingSnap.data() as UserProfile;
+      const updatedFields: Partial<UserProfile> = {
+        emailVerified,
+        photoURL: existing.photoURL ?? decoded.picture ?? null,
+        updatedAt: nowIso,
+      };
+      await userRef.update(updatedFields);
 
-      if (matchesBootstrap && existing.role !== "super_admin") {
-        profile = await admin.db.runTransaction(async (tx) => {
-          const [txUserSnap, lockSnap, superAdminSnap] = await Promise.all([
-            tx.get(userRef),
-            tx.get(lockRef),
-            tx.get(
-              admin.db
-                .collection(COLLECTIONS.USERS)
-                .where("role", "==", "super_admin")
-                .limit(1)
-            ),
-          ]);
-          const current = (txUserSnap.data() ?? existing) as UserProfile;
-          let nextRole: UserRole = current.role;
-          let nextStatus = current.accountStatus;
-
-          if (!lockSnap.exists && superAdminSnap.empty) {
-            nextRole = "super_admin";
-            nextStatus = "active";
-            bootstrappedNow = true;
-            tx.set(lockRef, {
-              claimedByUid: uid,
-              claimedAt: nowIso,
-            });
-          }
-
-          const updatedFields: Partial<UserProfile> = {
-            emailVerified,
-            role: nextRole,
-            accountStatus: nextStatus,
-            photoURL: current.photoURL ?? decoded.picture ?? null,
-            updatedAt: nowIso,
-          };
-          tx.update(userRef, updatedFields);
-          return { ...current, ...updatedFields };
-        });
-
-        if (bootstrappedNow) {
-          await writeAuditLog({
-            actorUid: uid,
-            actorRole: "super_admin",
-            action: "bootstrap_super_admin",
-            targetCollection: COLLECTIONS.USERS,
-            targetId: uid,
-            summary: "تهيئة حساب المدير العام الوحيد مع قفل ذري في Firestore.",
-          });
-        }
-      } else {
-        const updatedFields: Partial<UserProfile> = {
+      const synced = await ensureSuperAdminBootstrap({
+        auth: admin.auth,
+        db: admin.db,
+        identity: {
+          uid,
+          email,
           emailVerified,
-          photoURL: existing.photoURL ?? decoded.picture ?? null,
-          updatedAt: nowIso,
-        };
-        await userRef.update(updatedFields);
-        profile = { ...existing, ...updatedFields };
-      }
+          customClaimsRole: decoded.role,
+        },
+        existingProfile: { ...existing, ...updatedFields },
+      });
+      profile = synced.profile;
     } else {
       const requestedSafeRole: UserRole = isRegisterableRole(body.requestedRole)
         ? body.requestedRole
@@ -267,6 +226,15 @@ export async function POST(request: Request) {
         });
 
         if (bootstrappedNow) {
+          try {
+            const userRecord = await admin.auth.getUser(uid);
+            await admin.auth.setCustomUserClaims(uid, {
+              ...(userRecord.customClaims ?? {}),
+              role: "super_admin",
+            });
+          } catch {
+            // Non-fatal if custom claims update fails temporarily
+          }
           await writeAuditLog({
             actorUid: uid,
             actorRole: "super_admin",

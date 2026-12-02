@@ -40,6 +40,8 @@ export async function GET() {
     let authConnected = false;
     let authError: string | undefined;
     let adminProjectId: string | null = null;
+    let superAdminExists: boolean | null = null;
+    let superAdminLockClaimed: boolean | null = null;
 
     if (envDiagnostics.firebaseAdmin.ready) {
       try {
@@ -50,10 +52,20 @@ export async function GET() {
         if (adminServices) {
           adminInitialized = true;
 
-          const [firestoreResult, authResult] = await Promise.allSettled([
-            adminServices.db.collection(COLLECTIONS.SETTINGS).limit(1).get(),
-            adminServices.auth.listUsers(1),
-          ]);
+          const [firestoreResult, authResult, superAdminResult, lockResult] =
+            await Promise.allSettled([
+              adminServices.db.collection(COLLECTIONS.SETTINGS).limit(1).get(),
+              adminServices.auth.listUsers(1),
+              adminServices.db
+                .collection(COLLECTIONS.USERS)
+                .where("role", "==", "super_admin")
+                .limit(1)
+                .get(),
+              adminServices.db
+                .collection(COLLECTIONS.SETTINGS)
+                .doc("super_admin_lock")
+                .get(),
+            ]);
 
           if (firestoreResult.status === "fulfilled") {
             firestoreConnected = true;
@@ -65,6 +77,13 @@ export async function GET() {
             authConnected = true;
           } else {
             authError = extractSafeErrorCode(authResult.reason);
+          }
+
+          if (superAdminResult.status === "fulfilled") {
+            superAdminExists = !superAdminResult.value.empty;
+          }
+          if (lockResult.status === "fulfilled") {
+            superAdminLockClaimed = lockResult.value.exists;
           }
         } else {
           const rawErr = adminModule.getLastAdminInitError();
@@ -109,7 +128,11 @@ export async function GET() {
           },
           cloudinary: envDiagnostics.cloudinary,
           fcm: envDiagnostics.fcm,
-          superAdminBootstrap: envDiagnostics.superAdminBootstrap,
+          superAdminBootstrap: {
+            ...envDiagnostics.superAdminBootstrap,
+            superAdminExists,
+            lockClaimed: superAdminLockClaimed,
+          },
         },
         timestamp: new Date().toISOString(),
       },
