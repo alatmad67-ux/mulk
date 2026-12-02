@@ -5,7 +5,7 @@ const PRECACHE_ASSETS = [
   "/icons/icon-192x192.png",
   "/icons/icon-512x512.png",
   "/icons/badge-72x72.png",
-  "/icons/mulk-mark.svg",
+  "/brand/mulk-logo.jpg",
 ];
 
 self.addEventListener("install", (event) => {

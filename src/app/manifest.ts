@@ -32,11 +32,6 @@ export default function manifest(): MetadataRoute.Manifest {
         type: "image/png",
         purpose: "maskable",
       },
-      {
-        src: "/icons/mulk-mark.svg",
-        sizes: "any",
-        type: "image/svg+xml",
-      },
     ],
   };
 }
