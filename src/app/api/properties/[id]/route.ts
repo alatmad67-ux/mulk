@@ -49,39 +49,51 @@ export async function GET(
     );
   }
 
-  const propSnap = await admin.db.collection(COLLECTIONS.PROPERTIES).doc(id).get();
-  if (!propSnap.exists) {
-    return NextResponse.json({ error: "العقار غير موجود." }, { status: 404 });
+  try {
+    const propSnap = await admin.db
+      .collection(COLLECTIONS.PROPERTIES)
+      .doc(id)
+      .get();
+    if (!propSnap.exists) {
+      return NextResponse.json({ error: "العقار غير موجود." }, { status: 404 });
+    }
+
+    const property = { id: propSnap.id, ...propSnap.data() } as PropertyListing;
+    const sessionUser = await getServerSessionUser();
+    const isOwnerOrAdmin = sessionUser
+      ? canManageProperty(
+          {
+            uid: sessionUser.uid,
+            role: sessionUser.profile.role,
+            officeId: sessionUser.profile.officeId,
+          },
+          property
+        )
+      : false;
+
+    if (property.moderationStatus !== "approved" && !isOwnerOrAdmin) {
+      return NextResponse.json(
+        { error: "غير مصرح بعرض هذا العقار." },
+        { status: 403 }
+      );
+    }
+
+    const imagesSnap = await admin.db
+      .collection(COLLECTIONS.PROPERTY_IMAGES)
+      .where("propertyId", "==", id)
+      .get();
+
+    const images = imagesSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }) as PropertyImageRecord)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+    return NextResponse.json({ property, images });
+  } catch {
+    return NextResponse.json(
+      { error: "تعذر تحميل بيانات العقار من قاعدة البيانات." },
+      { status: 500 }
+    );
   }
-
-  const property = { id: propSnap.id, ...propSnap.data() } as PropertyListing;
-  const sessionUser = await getServerSessionUser();
-  const isOwnerOrAdmin = sessionUser
-    ? canManageProperty(
-        {
-          uid: sessionUser.uid,
-          role: sessionUser.profile.role,
-          officeId: sessionUser.profile.officeId,
-        },
-        property
-      )
-    : false;
-
-  if (property.moderationStatus !== "approved" && !isOwnerOrAdmin) {
-    return NextResponse.json({ error: "غير مصرح بعرض هذا العقار." }, { status: 403 });
-  }
-
-  const imagesSnap = await admin.db
-    .collection(COLLECTIONS.PROPERTY_IMAGES)
-    .where("propertyId", "==", id)
-    .orderBy("order", "asc")
-    .get();
-
-  const images = imagesSnap.docs.map(
-    (d) => ({ id: d.id, ...d.data() }) as PropertyImageRecord
-  );
-
-  return NextResponse.json({ property, images });
 }
 
 export async function PATCH(

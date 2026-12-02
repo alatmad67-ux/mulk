@@ -213,15 +213,21 @@ export async function fetchApprovedPropertyById(id: string): Promise<
       };
     }
 
-    const imagesSnap = await admin.db
-      .collection(COLLECTIONS.PROPERTY_IMAGES)
-      .where("propertyId", "==", id)
-      .orderBy("order", "asc")
-      .get();
+    let images: PropertyImageRecord[] = [];
+    try {
+      const imagesSnap = await admin.db
+        .collection(COLLECTIONS.PROPERTY_IMAGES)
+        .where("propertyId", "==", id)
+        .get();
 
-    const images = imagesSnap.docs.map(
-      (imgDoc) => ({ id: imgDoc.id, ...imgDoc.data() }) as PropertyImageRecord
-    );
+      images = imagesSnap.docs
+        .map(
+          (imgDoc) => ({ id: imgDoc.id, ...imgDoc.data() }) as PropertyImageRecord
+        )
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    } catch {
+      images = [];
+    }
 
     return {
       configured: true,
@@ -234,6 +240,44 @@ export async function fetchApprovedPropertyById(id: string): Promise<
       data: { property: null, images: [] },
       error: "تعذر جلب تفاصيل العقار.",
     };
+  }
+}
+
+export async function fetchPropertyByIdForAuthorizedViewer(
+  id: string,
+  viewer: { uid: string; role: string; officeId: string | null }
+): Promise<{ property: PropertyListing | null; images: PropertyImageRecord[] }> {
+  const admin = getAdminServices();
+  if (!admin) return { property: null, images: [] };
+
+  try {
+    const docSnap = await admin.db
+      .collection(COLLECTIONS.PROPERTIES)
+      .doc(id)
+      .get();
+    if (!docSnap.exists) return { property: null, images: [] };
+
+    const property = { id: docSnap.id, ...docSnap.data() } as PropertyListing;
+    const allowed =
+      viewer.role === "super_admin" ||
+      property.ownerUid === viewer.uid ||
+      (viewer.role === "office" &&
+        Boolean(viewer.officeId) &&
+        property.officeId === viewer.officeId);
+
+    if (!allowed) return { property: null, images: [] };
+
+    const imagesSnap = await admin.db
+      .collection(COLLECTIONS.PROPERTY_IMAGES)
+      .where("propertyId", "==", id)
+      .get();
+    const images = imagesSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }) as PropertyImageRecord)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+    return { property, images };
+  } catch {
+    return { property: null, images: [] };
   }
 }
 

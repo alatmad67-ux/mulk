@@ -26,11 +26,17 @@ function EditPropertyContent({
     async function load() {
       try {
         const res = await fetch(`/api/properties/${id}`, { cache: "no-store" });
-        const json = (await res.json()) as {
+        const text = await res.text();
+        let json: {
           property?: PropertyListing;
           images?: PropertyImageRecord[];
           error?: string;
-        };
+        } = {};
+        try {
+          json = JSON.parse(text) as typeof json;
+        } catch {
+          throw new Error("تعذر قراءة استجابة الخادم.");
+        }
         if (!res.ok || !json.property) {
           throw new Error(json.error || "تعذر تحميل بيانات العقار.");
         }
@@ -69,12 +75,24 @@ function EditPropertyContent({
     );
   }
 
-  if (!profile || error || !property) {
+  const canEdit =
+    Boolean(profile) &&
+    Boolean(property) &&
+    (profile!.role === "super_admin" ||
+      property!.ownerUid === profile!.uid ||
+      (profile!.role === "office" &&
+        Boolean(profile!.officeId) &&
+        property!.officeId === profile!.officeId));
+
+  if (!profile || error || !property || !canEdit) {
     return (
       <div className="mx-auto max-w-xl px-4 py-14 pb-24">
         <Card className="space-y-4 text-center">
           <h1 className="text-lg font-bold text-ink">
-            {error || "يرجى تسجيل الدخول لتعديل العقار."}
+            {error ||
+              (!profile
+                ? "يرجى تسجيل الدخول لتعديل العقار."
+                : "غير مصرح لك بتعديل هذا العقار.")}
           </h1>
           <Link href="/dashboard">
             <Button variant="secondary">العودة</Button>

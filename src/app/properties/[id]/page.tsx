@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import {
   ArrowRight,
   Bath,
@@ -15,7 +14,11 @@ import {
   PROPERTY_PURPOSE_LABELS,
   PROPERTY_TYPE_LABELS,
 } from "@/lib/constants/karbala";
-import { fetchApprovedPropertyById } from "@/lib/data/public-queries";
+import { getServerSessionUser } from "@/lib/auth/server";
+import {
+  fetchApprovedPropertyById,
+  fetchPropertyByIdForAuthorizedViewer,
+} from "@/lib/data/public-queries";
 import { formatAreaSqm, formatPriceIqd } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,9 +52,52 @@ async function PropertyDetailContent({
     );
   }
 
-  const { property, images } = result.data;
+  let { property, images } = result.data;
+  if (!property && !result.error) {
+    const sessionUser = await getServerSessionUser();
+    if (sessionUser) {
+      const managerView = await fetchPropertyByIdForAuthorizedViewer(id, {
+        uid: sessionUser.uid,
+        role: sessionUser.profile.role,
+        officeId: sessionUser.profile.officeId,
+      });
+      property = managerView.property;
+      images = managerView.images;
+    }
+  }
+
+  if (result.error) {
+    return (
+      <EmptyState
+        icon={<Building2 className="h-6 w-6" />}
+        title="تعذر تحميل تفاصيل العقار"
+        description={result.error}
+        action={
+          <Link href="/properties">
+            <Button variant="secondary" size="sm">
+              العودة إلى العقارات
+            </Button>
+          </Link>
+        }
+      />
+    );
+  }
+
   if (!property) {
-    notFound();
+    return (
+      <EmptyState
+        icon={<Building2 className="h-6 w-6" />}
+        title="العقار غير موجود أو غير متاح للعرض"
+        description="قد يكون هذا الإعلان قيد المراجعة أو تمت أرشفته أو حذفه."
+        action={
+          <Link href="/properties">
+            <Button variant="primary" size="sm">
+              تصفح العقارات المتاحة
+            </Button>
+          </Link>
+        }
+      />
+    );
   }
 
   const gallery =
