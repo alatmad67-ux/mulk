@@ -67,7 +67,10 @@ export async function GET() {
             authError = extractSafeErrorCode(authResult.reason);
           }
         } else {
-          adminError = "invalid_credentials_or_json";
+          const rawErr = adminModule.getLastAdminInitError();
+          adminError = rawErr
+            ? sanitizeErrorMessage(rawErr)
+            : "invalid_credentials_or_json";
         }
       } catch (err) {
         adminError = extractSafeErrorCode(err);

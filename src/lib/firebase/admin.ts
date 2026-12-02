@@ -20,7 +20,11 @@ function normalizePrivateKey(raw?: string): string | undefined {
   ) {
     cleaned = cleaned.slice(1, -1);
   }
-  return cleaned.replace(/\\n/g, "\n");
+  return cleaned
+    .replace(/\\\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\r\n/g, "\n")
+    .trim();
 }
 
 function resolveServiceAccount(): ServiceAccount | null {
@@ -94,6 +98,12 @@ export function getFirebaseAdminApp(): App | null {
   });
 }
 
+let lastAdminInitError: string | null = null;
+
+export function getLastAdminInitError(): string | null {
+  return lastAdminInitError;
+}
+
 export function getAdminServices(): {
   app: App;
   auth: Auth;
@@ -101,15 +111,21 @@ export function getAdminServices(): {
   messaging: Messaging;
 } | null {
   try {
+    lastAdminInitError = null;
     const app = getFirebaseAdminApp();
-    if (!app) return null;
+    if (!app) {
+      lastAdminInitError = "service_account_incomplete_or_invalid_json";
+      return null;
+    }
     return {
       app,
       auth: getAuth(app),
       db: getFirestore(app),
       messaging: getMessaging(app),
     };
-  } catch {
+  } catch (err) {
+    lastAdminInitError =
+      err instanceof Error ? err.message.slice(0, 140) : "admin_init_failed";
     return null;
   }
 }
