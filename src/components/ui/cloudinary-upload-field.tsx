@@ -1,7 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ImagePlus, Loader2, ShieldCheck, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ImagePlus,
+  Loader2,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   MAX_IMAGE_BYTES,
@@ -19,40 +26,72 @@ export interface UploadedCloudinaryAsset {
   bytes: number;
 }
 
+interface UploadQueueItem {
+  key: string;
+  name: string;
+  status: "uploading" | "done" | "error";
+  error?: string;
+}
+
 interface CloudinaryUploadFieldProps {
   purpose: UploadPurpose;
   label?: string;
   disabled?: boolean;
+  multiple?: boolean;
+  maxFiles?: number;
+  existingCount?: number;
+  onUploadingChange?: (uploading: boolean) => void;
   onUploaded: (asset: UploadedCloudinaryAsset) => void;
+}
+
+function translateCloudinaryError(rawMessage: string): string {
+  if (rawMessage.includes("missing permissions") || rawMessage.includes("create")) {
+    return "مفتاح Cloudinary المهيأ على الخادم لا يملك صلاحية الرفع (create). يرجى تفعيل صلاحية Upload/Create لمفتاح مُلك في Cloudinary.";
+  }
+  return rawMessage || "فشل رفع الصورة إلى Cloudinary.";
 }
 
 export function CloudinaryUploadField({
   purpose,
   label = "رفع صورة موثقة",
   disabled = false,
+  multiple = false,
+  maxFiles = 15,
+  existingCount = 0,
+  onUploadingChange,
   onUploaded,
 }: CloudinaryUploadFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const uploadedSignaturesRef = useRef<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
+  const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleFileChange(file: File | undefined) {
-    if (!file) return;
-    setError(null);
-    setStatusMessage(null);
-
+  async function uploadSingleFile(
+    file: File,
+    key: string
+  ): Promise<UploadedCloudinaryAsset | null> {
     if (!(ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(file.type)) {
-      setError("صيغة الملف غير مدعومة. المسموح: JPG، PNG، WebP، AVIF.");
-      return;
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.key === key
+            ? { ...q, status: "error", error: "صيغة غير مدعومة (JPG/PNG/WebP/AVIF)" }
+            : q
+        )
+      );
+      return null;
     }
 
     if (file.size > MAX_IMAGE_BYTES) {
-      setError("حجم الصورة يتجاوز الحد الأقصى المسموح (8 ميغابايت).");
-      return;
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.key === key ? { ...q, status: "error", error: "يتجاوز الحد (8 MB)" } : q
+        )
+      );
+      return null;
     }
 
-    setUploading(true);
     try {
       const signRes = await fetch("/api/cloudinary/sign", {
         method: "POST",
@@ -73,10 +112,11 @@ export function CloudinaryUploadField({
         folder?: string;
         publicId?: string;
         allowedFormats?: string;
+        uploadPreset?: string;
       };
 
       if (!signRes.ok || !signData.signature || !signData.cloudName) {
-        throw new Error(signData.error || "تعذر الحصول على توقيع الرفع من الخادم.");
+        throw new Error(signData.error || "تعذر الحصول على توقيع الرفع.");
       }
 
       const formData = new FormData();
@@ -87,6 +127,9 @@ export function CloudinaryUploadField({
       formData.append("folder", signData.folder!);
       formData.append("public_id", signData.publicId!);
       formData.append("allowed_formats", signData.allowedFormats!);
+      if (signData.uploadPreset) {
+        formData.append("upload_preset", signData.uploadPreset);
+      }
 
       const uploadRes = await fetch(
         `https://api.cloudinary.com/v1_1/${signData.cloudName}/image/upload`,
@@ -108,7 +151,7 @@ export function CloudinaryUploadField({
 
       if (!uploadRes.ok || !uploadData.secure_url || !uploadData.public_id) {
         throw new Error(
-          uploadData.error?.message || "فشل رفع الصورة إلى Cloudinary."
+          translateCloudinaryError(uploadData.error?.message || "")
         );
       }
 
@@ -121,14 +164,92 @@ export function CloudinaryUploadField({
         bytes: uploadData.bytes ?? file.size,
       };
 
-      setStatusMessage("تم التحقق من الصورة ورفعها بأمان.");
+      uploadedSignaturesRef.current.add(key);
+      setQueue((prev) =>
+        prev.map((q) => (q.key === key ? { ...q, status: "done" } : q))
+      );
       onUploaded(asset);
+      return asset;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "حدث خطأ أثناء رفع الصورة.");
-    } finally {
-      setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
+      const msg =
+        err instanceof Error ? err.message : "فشل رفع الصورة.";
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.key === key ? { ...q, status: "error", error: msg } : q
+        )
+      );
+      return null;
     }
+  }
+
+  async function handleFilesChange(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setError(null);
+    setStatusMessage(null);
+
+    const remainingSlots = Math.max(0, maxFiles - existingCount);
+    if (multiple && remainingSlots === 0) {
+      setError(`تم الوصول للحد الأقصى للصور (${maxFiles} صورة).`);
+      return;
+    }
+
+    const selected = Array.from(fileList).slice(
+      0,
+      multiple ? remainingSlots : 1
+    );
+
+    const deduped: Array<{ file: File; key: string }> = [];
+    const seenInBatch = new Set<string>();
+    for (const file of selected) {
+      const key = `${file.name}:${file.size}:${file.lastModified}`;
+      if (seenInBatch.has(key) || uploadedSignaturesRef.current.has(key)) {
+        continue;
+      }
+      seenInBatch.add(key);
+      deduped.push({ file, key });
+    }
+
+    if (deduped.length === 0) {
+      setError("تم اختيار هذه الصور مسبقاً.");
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
+
+    setUploading(true);
+    onUploadingChange?.(true);
+    setQueue(
+      deduped.map(({ file, key }) => ({
+        key,
+        name: file.name,
+        status: "uploading",
+      }))
+    );
+
+    let successCount = 0;
+    let failCount = 0;
+
+    for (const { file, key } of deduped) {
+      const uploaded = await uploadSingleFile(file, key);
+      if (uploaded) successCount += 1;
+      else failCount += 1;
+    }
+
+    if (successCount > 0 && failCount === 0) {
+      setStatusMessage(
+        successCount === 1
+          ? "تم التحقق من الصورة ورفعها بنجاح."
+          : `تم رفع ${successCount} صور بنجاح.`
+      );
+    } else if (successCount > 0 && failCount > 0) {
+      setStatusMessage(`تم رفع ${successCount} صور بنجاح.`);
+      setError(`تعذر رفع ${failCount} صورة — راجع التفاصيل أدناه.`);
+    } else if (failCount > 0) {
+      setError("تعذر رفع الصور المختارة.");
+    }
+
+    setUploading(false);
+    onUploadingChange?.(false);
+    if (inputRef.current) inputRef.current.value = "";
   }
 
   return (
@@ -141,10 +262,11 @@ export function CloudinaryUploadField({
       <input
         ref={inputRef}
         type="file"
+        multiple={multiple}
         accept={ALLOWED_IMAGE_MIME_TYPES.join(",")}
         className="hidden"
         disabled={disabled || uploading}
-        onChange={(e) => handleFileChange(e.target.files?.[0])}
+        onChange={(e) => void handleFilesChange(e.target.files)}
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -154,7 +276,7 @@ export function CloudinaryUploadField({
             <span>{label}</span>
           </div>
           <p className="text-xs text-ink-muted">
-            رفع موقّع من الخادم إلى Cloudinary — الصيغ: JPG/PNG/WebP/AVIF (حتى 8 MB).
+            رفع موقّع إلى Cloudinary — الصيغ: JPG/JPEG/PNG/WebP/AVIF (حتى 8 MB للصورة).
           </p>
         </div>
 
@@ -173,11 +295,40 @@ export function CloudinaryUploadField({
           ) : (
             <>
               <ImagePlus className="h-4 w-4" />
-              <span>اختيار صورة</span>
+              <span>{multiple ? "اختيار صور" : "اختيار صورة"}</span>
             </>
           )}
         </Button>
       </div>
+
+      {queue.length > 0 ? (
+        <div className="mt-3 space-y-1.5">
+          {queue.map((item) => (
+            <div
+              key={item.key}
+              className="flex items-center justify-between gap-2 rounded-xl bg-surface/80 px-3 py-1.5 text-[11px]"
+            >
+              <span className="truncate text-ink">{item.name}</span>
+              {item.status === "uploading" ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-gold">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>يرفع...</span>
+                </span>
+              ) : item.status === "done" ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>تم</span>
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 text-rose-600 dark:text-rose-400">
+                  <XCircle className="h-3 w-3" />
+                  <span>{item.error || "فشل"}</span>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {statusMessage ? (
         <p className="mt-2.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">

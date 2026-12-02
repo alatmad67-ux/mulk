@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -8,11 +8,14 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   LocateFixed,
   Loader2,
   Save,
   Send,
   Sparkles,
+  Star,
   Trash2,
 } from "lucide-react";
 import {
@@ -54,6 +57,38 @@ const STEPS = [
   "الباقة والنشر",
 ];
 
+type WizardDraftSnapshot = Partial<{
+  step: number;
+  purpose: PropertyPurpose;
+  propertyType: PropertyType;
+  title: string;
+  deedType: string;
+  district: string;
+  addressDetails: string;
+  lat: string;
+  lng: string;
+  priceIqd: string;
+  areaSqm: string;
+  bedrooms: string;
+  bathrooms: string;
+  floors: string;
+  frontageMeters: string;
+  features: string[];
+  description: string;
+  images: UploadedCloudinaryAsset[];
+  packageCode: PackageCode;
+}>;
+
+function readSavedDraft(key: string | null): WizardDraftSnapshot {
+  if (!key || typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as WizardDraftSnapshot) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function PropertyWizard({
   profile,
   initialProperty,
@@ -62,78 +97,167 @@ export function PropertyWizard({
   const router = useRouter();
   const isEditing = Boolean(initialProperty);
   const isAdmin = profile.role === "super_admin";
+  const draftStorageKey = !isEditing
+    ? `mulk_wizard_draft_${profile.uid}`
+    : null;
+  const [initialDraft] = useState<WizardDraftSnapshot>(() =>
+    readSavedDraft(draftStorageKey)
+  );
 
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState<number>(
+    typeof initialDraft.step === "number" ? initialDraft.step : 0
+  );
   const [purpose, setPurpose] = useState<PropertyPurpose>(
-    initialProperty?.purpose ?? "sale"
+    initialProperty?.purpose ?? initialDraft.purpose ?? "sale"
   );
   const [propertyType, setPropertyType] = useState<PropertyType>(
-    initialProperty?.propertyType ?? "house"
+    initialProperty?.propertyType ?? initialDraft.propertyType ?? "house"
   );
-  const [title, setTitle] = useState(initialProperty?.title ?? "");
+  const [title, setTitle] = useState(
+    initialProperty?.title ?? initialDraft.title ?? ""
+  );
   const [deedType, setDeedType] = useState(
-    initialProperty?.deedType ?? KARBALA_DEED_TYPES[0]
+    initialProperty?.deedType ?? initialDraft.deedType ?? KARBALA_DEED_TYPES[0]
   );
 
   const [district, setDistrict] = useState<string>(
-    initialProperty?.district ?? KARBALA_DISTRICTS[0]
+    initialProperty?.district ?? initialDraft.district ?? KARBALA_DISTRICTS[0]
   );
   const [addressDetails, setAddressDetails] = useState(
-    initialProperty?.addressDetails ?? ""
+    initialProperty?.addressDetails ?? initialDraft.addressDetails ?? ""
   );
   const [lat, setLat] = useState(
-    initialProperty?.location?.lat ? String(initialProperty.location.lat) : ""
+    initialProperty?.location?.lat
+      ? String(initialProperty.location.lat)
+      : initialDraft.lat ?? ""
   );
   const [lng, setLng] = useState(
-    initialProperty?.location?.lng ? String(initialProperty.location.lng) : ""
+    initialProperty?.location?.lng
+      ? String(initialProperty.location.lng)
+      : initialDraft.lng ?? ""
   );
 
   const [priceIqd, setPriceIqd] = useState(
-    initialProperty ? String(initialProperty.priceIqd) : ""
+    initialProperty ? String(initialProperty.priceIqd) : initialDraft.priceIqd ?? ""
   );
   const [areaSqm, setAreaSqm] = useState(
-    initialProperty ? String(initialProperty.areaSqm) : ""
+    initialProperty ? String(initialProperty.areaSqm) : initialDraft.areaSqm ?? ""
   );
   const [bedrooms, setBedrooms] = useState(
     initialProperty?.bedrooms !== null && initialProperty?.bedrooms !== undefined
       ? String(initialProperty.bedrooms)
-      : ""
+      : initialDraft.bedrooms ?? ""
   );
   const [bathrooms, setBathrooms] = useState(
     initialProperty?.bathrooms !== null && initialProperty?.bathrooms !== undefined
       ? String(initialProperty.bathrooms)
-      : ""
+      : initialDraft.bathrooms ?? ""
   );
   const [floors, setFloors] = useState(
     initialProperty?.floors !== null && initialProperty?.floors !== undefined
       ? String(initialProperty.floors)
-      : ""
+      : initialDraft.floors ?? ""
   );
   const [frontageMeters, setFrontageMeters] = useState(
     initialProperty?.frontageMeters !== null &&
       initialProperty?.frontageMeters !== undefined
       ? String(initialProperty.frontageMeters)
-      : ""
+      : initialDraft.frontageMeters ?? ""
   );
   const [features, setFeatures] = useState<string[]>(
-    initialProperty?.features ?? []
+    initialProperty?.features ?? initialDraft.features ?? []
   );
 
   const [description, setDescription] = useState(
-    initialProperty?.description ?? ""
+    initialProperty?.description ?? initialDraft.description ?? ""
   );
-  const [images, setImages] = useState<UploadedCloudinaryAsset[]>(initialImages);
+  const [images, setImages] = useState<UploadedCloudinaryAsset[]>(
+    initialImages.length > 0 ? initialImages : initialDraft.images ?? []
+  );
 
   const [packageCode, setPackageCode] = useState<PackageCode>(
-    initialProperty?.packageCode ?? "basic_listing"
+    initialProperty?.packageCode ?? initialDraft.packageCode ?? "basic_listing"
   );
   const [isFeatured, setIsFeatured] = useState<boolean>(
     initialProperty?.isFeatured ?? false
   );
 
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+
+  useEffect(() => {
+    if (!draftStorageKey || typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          step,
+          purpose,
+          propertyType,
+          title,
+          deedType,
+          district,
+          addressDetails,
+          lat,
+          lng,
+          priceIqd,
+          areaSqm,
+          bedrooms,
+          bathrooms,
+          floors,
+          frontageMeters,
+          features,
+          description,
+          images,
+          packageCode,
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [
+    draftStorageKey,
+    step,
+    purpose,
+    propertyType,
+    title,
+    deedType,
+    district,
+    addressDetails,
+    lat,
+    lng,
+    priceIqd,
+    areaSqm,
+    bedrooms,
+    bathrooms,
+    floors,
+    frontageMeters,
+    features,
+    description,
+    images,
+    packageCode,
+  ]);
+
+  function setCoverImage(index: number) {
+    setImages((prev) => {
+      if (index <= 0 || index >= prev.length) return prev;
+      const picked = prev[index];
+      return [picked, ...prev.filter((_, i) => i !== index)];
+    });
+  }
+
+  function moveImage(index: number, delta: -1 | 1) {
+    setImages((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  }
 
   const showResidentialRooms =
     propertyType === "house" ||
@@ -169,6 +293,10 @@ export function PropertyWizard({
 
   async function submitProperty(action: "draft" | "submit" | "publish_direct") {
     setError(null);
+    if (uploadingImages) {
+      setError("يرجى انتظار اكتمال رفع الصور قبل الحفظ أو النشر.");
+      return;
+    }
     if (title.trim().length < 4) {
       setError("يرجى إدخال عنوان واضح للعقار (4 أحرف على الأقل).");
       setStep(0);
@@ -177,6 +305,13 @@ export function PropertyWizard({
     if (!Number(priceIqd) || !Number(areaSqm)) {
       setError("يرجى إدخال السعر والمساحة بشكل صحيح.");
       setStep(2);
+      return;
+    }
+    if (action !== "draft" && images.length === 0) {
+      setError(
+        "يرجى رفع صورة واحدة على الأقل قبل إرسال الإعلان للمراجعة أو النشر. يمكنك حفظه كمسودة بدون صور."
+      );
+      setStep(3);
       return;
     }
 
@@ -221,6 +356,10 @@ export function PropertyWizard({
       };
       if (!res.ok) {
         throw new Error(json.error || "تعذر حفظ بيانات العقار.");
+      }
+
+      if (draftStorageKey && typeof window !== "undefined") {
+        window.sessionStorage.removeItem(draftStorageKey);
       }
 
       if (action === "publish_direct" && json.id) {
@@ -532,16 +671,29 @@ export function PropertyWizard({
             <h2 className="text-lg font-bold text-ink">4. الصور والوصف</h2>
             <CloudinaryUploadField
               purpose="property"
-              label="رفع صور العقار إلى Cloudinary (الصورة الأولى هي الغلاف)"
-              onUploaded={(asset) => setImages((prev) => [...prev, asset])}
+              multiple
+              maxFiles={15}
+              existingCount={images.length}
+              onUploadingChange={setUploadingImages}
+              label="رفع صور العقار (يمكن اختيار عدة صور معاً)"
+              onUploaded={(asset) =>
+                setImages((prev) =>
+                  prev.some((i) => i.publicId === asset.publicId)
+                    ? prev
+                    : [...prev, asset]
+                )
+              }
             />
 
             {images.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {images.map((img, idx) => (
                   <div
                     key={img.publicId || img.secureUrl}
-                    className="relative overflow-hidden rounded-2xl border border-line bg-surface-muted"
+                    className={cn(
+                      "relative overflow-hidden rounded-2xl border bg-surface-muted",
+                      idx === 0 ? "border-gold ring-1 ring-gold/40" : "border-line"
+                    )}
                   >
                     <div className="relative aspect-[4/3]">
                       <Image
@@ -550,11 +702,44 @@ export function PropertyWizard({
                         fill
                         className="object-cover"
                       />
+                      {idx === 0 ? (
+                        <span className="absolute top-2 right-2 rounded-full bg-navy/85 px-2 py-0.5 text-[10px] font-bold text-gold">
+                          الغلاف الرئيسي
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="flex items-center justify-between px-2 py-1.5 text-[11px]">
-                      <span className="font-medium text-ink-secondary">
-                        {idx === 0 ? "غلاف" : `#${idx + 1}`}
-                      </span>
+                    <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px]">
+                      <div className="flex items-center gap-1">
+                        {idx !== 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setCoverImage(idx)}
+                            className="inline-flex items-center gap-0.5 rounded-lg bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold-soft cursor-pointer"
+                            title="تعيين كغلاف"
+                          >
+                            <Star className="h-3 w-3" />
+                            <span>غلاف</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveImage(idx, -1)}
+                          className="rounded p-0.5 text-ink-secondary disabled:opacity-30 cursor-pointer"
+                          title="تحريك لليمين"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === images.length - 1}
+                          onClick={() => moveImage(idx, 1)}
+                          className="rounded p-0.5 text-ink-secondary disabled:opacity-30 cursor-pointer"
+                          title="تحريك لليسار"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -569,7 +754,11 @@ export function PropertyWizard({
                   </div>
                 ))}
               </div>
-            ) : null}
+            ) : (
+              <p className="text-xs text-ink-muted">
+                لم تُرفع صور بعد — يمكنك المتابعة للخطوة التالية وحفظ العقار كمسودة، أما النشر فيتطلب صورة واحدة على الأقل.
+              </p>
+            )}
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-ink-secondary">

@@ -164,6 +164,32 @@ export async function PATCH(
     update.features = body.features.filter((f): f is string => typeof f === "string").slice(0, 20);
   }
 
+  const validImages = Array.isArray(body.images)
+    ? body.images
+        .filter(
+          (img): img is {
+            publicId?: string;
+            secureUrl?: string;
+            width?: number;
+            height?: number;
+            format?: string;
+            bytes?: number;
+          } =>
+            typeof img === "object" &&
+            img !== null &&
+            typeof (img as { secureUrl?: unknown }).secureUrl === "string" &&
+            String((img as { secureUrl: string }).secureUrl).startsWith(
+              "https://res.cloudinary.com/"
+            )
+        )
+        .slice(0, 15)
+    : null;
+
+  if (validImages !== null) {
+    update.coverImageUrl = validImages[0]?.secureUrl ?? null;
+    editedCoreFields = true;
+  }
+
   // Availability updates
   const prevAvailability = existing.availabilityStatus;
   if (
@@ -206,6 +232,34 @@ export async function PATCH(
   }
 
   await propRef.update(update);
+
+  if (validImages !== null) {
+    const oldImgsSnap = await admin.db
+      .collection(COLLECTIONS.PROPERTY_IMAGES)
+      .where("propertyId", "==", id)
+      .get();
+    const imgBatch = admin.db.batch();
+    oldImgsSnap.docs.forEach((d) => imgBatch.delete(d.ref));
+    validImages.forEach((img, index) => {
+      const imgRef = admin.db.collection(COLLECTIONS.PROPERTY_IMAGES).doc();
+      imgBatch.set(imgRef, {
+        propertyId: id,
+        ownerUid: existing.ownerUid,
+        publicId: String(img.publicId ?? ""),
+        secureUrl: String(img.secureUrl),
+        width: Number(img.width) || 1200,
+        height: Number(img.height) || 800,
+        format: String(img.format ?? "webp"),
+        bytes: Number(img.bytes) || 0,
+        order: index,
+        isCover: index === 0,
+        caption: "",
+        createdAt: nowIso,
+      });
+    });
+    await imgBatch.commit();
+  }
+
   const updated = { ...existing, ...update };
 
   if (
