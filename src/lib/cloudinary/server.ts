@@ -21,10 +21,11 @@ export interface SignedUploadParams {
   apiKey: string;
   timestamp: number;
   signature: string;
-  folder: string;
-  publicId: string;
+  uploadPreset: string;
   allowedFormats: string;
-  uploadPreset?: string;
+  context: string;
+  folder?: string;
+  publicId?: string;
 }
 
 export function createSignedCloudinaryUpload(params: {
@@ -40,7 +41,9 @@ export function createSignedCloudinaryUpload(params: {
   ).trim();
   const apiKey = process.env.CLOUDINARY_API_KEY!.trim();
   const apiSecret = process.env.CLOUDINARY_API_SECRET!.trim();
-  const uploadPreset = (process.env.CLOUDINARY_UPLOAD_PRESET ?? "").trim();
+  const uploadPreset = (
+    process.env.CLOUDINARY_UPLOAD_PRESET || "mulk"
+  ).trim();
 
   cloudinary.config({
     cloud_name: cloudName,
@@ -50,21 +53,18 @@ export function createSignedCloudinaryUpload(params: {
   });
 
   const timestamp = Math.floor(Date.now() / 1000);
-  const folder = `mulk-karbala/${params.purpose}/${params.uid}`;
-  const randomToken = crypto.randomUUID().slice(0, 8);
-  const publicId = `${params.purpose}_${timestamp}_${randomToken}`;
   const allowedFormats = "jpg,jpeg,png,webp,avif";
+  const context = `purpose=${params.purpose}|uid=${params.uid}`;
 
+  // Align strictly with the signed "mulk" preset (Asset Folder: mulk-karbala,
+  // Public ID: filename + unique suffix, Display Name: filename, Overwrite: false)
+  // without sending conflicting folder or public_id overrides.
   const paramsToSign: Record<string, string | number> = {
     allowed_formats: allowedFormats,
-    folder,
-    public_id: publicId,
+    context,
     timestamp,
+    upload_preset: uploadPreset,
   };
-
-  if (uploadPreset) {
-    paramsToSign.upload_preset = uploadPreset;
-  }
 
   const signature = cloudinary.utils.api_sign_request(paramsToSign, apiSecret);
 
@@ -73,9 +73,9 @@ export function createSignedCloudinaryUpload(params: {
     apiKey,
     timestamp,
     signature,
-    folder,
-    publicId,
+    uploadPreset,
     allowedFormats,
-    ...(uploadPreset ? { uploadPreset } : {}),
+    context,
+    folder: `mulk-karbala`,
   };
 }

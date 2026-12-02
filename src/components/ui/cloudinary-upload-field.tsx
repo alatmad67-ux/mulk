@@ -124,11 +124,15 @@ export function CloudinaryUploadField({
       formData.append("api_key", signData.apiKey!);
       formData.append("timestamp", String(signData.timestamp));
       formData.append("signature", signData.signature);
-      formData.append("folder", signData.folder!);
-      formData.append("public_id", signData.publicId!);
       formData.append("allowed_formats", signData.allowedFormats!);
       if (signData.uploadPreset) {
         formData.append("upload_preset", signData.uploadPreset);
+      }
+      // Note: Do not send folder/public_id when using the "mulk" preset,
+      // as the preset controls asset_folder=mulk-karbala and filename+unique_suffix.
+      const contextHeader = signData as { context?: string };
+      if (contextHeader.context) {
+        formData.append("context", contextHeader.context);
       }
 
       const uploadRes = await fetch(
