@@ -316,5 +316,11 @@ service cloud.firestore {
       allow read: if isSuperAdmin();
       allow write: if false;
     }
+
+    // 16. Promotional Campaigns Collection (Strictly Super Admin read, server-only write)
+    match /promo_campaigns/{campaignId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
   }
 }

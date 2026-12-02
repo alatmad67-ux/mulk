@@ -181,6 +181,14 @@
         { "fieldPath": "purpose", "order": "ASCENDING" },
         { "fieldPath": "propertyType", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "promo_campaigns",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "scheduledAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

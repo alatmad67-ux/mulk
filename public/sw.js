@@ -103,6 +103,9 @@ self.addEventListener("push", (event) => {
     body,
     icon: notificationData.icon || "/icons/icon-192x192.png",
     badge: "/icons/badge-72x72.png",
+    ...(notificationData.image || data.imageUrl
+      ? { image: notificationData.image || data.imageUrl }
+      : {}),
     tag,
     renotify: false,
     dir: "rtl",

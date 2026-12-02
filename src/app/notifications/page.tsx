@@ -129,6 +129,16 @@ export default function NotificationsPage() {
                 <p className="text-xs leading-relaxed text-ink-secondary">
                   {item.body}
                 </p>
+                {item.imageUrl ? (
+                  <div className="pt-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      className="max-h-40 rounded-2xl border border-line object-cover"
+                    />
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex shrink-0 items-center gap-2">

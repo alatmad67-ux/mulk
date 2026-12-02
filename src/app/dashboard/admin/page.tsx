@@ -13,6 +13,7 @@ import {
   CreditCard,
   Edit3,
   Loader2,
+  Megaphone,
   MessageSquare,
   PlusCircle,
   RefreshCw,
@@ -49,6 +50,7 @@ import type {
 } from "@/types/domain";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { RoleGate } from "@/components/dashboard/role-gate";
+import { PromoCampaignsPanel } from "@/components/admin/promo-campaigns-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -97,6 +99,7 @@ type AdminTab =
   | "users_offices"
   | "operations"
   | "comms"
+  | "promo"
   | "finance";
 
 const TABS: Array<{ key: AdminTab; label: string; icon: typeof ShieldCheck }> = [
@@ -105,6 +108,7 @@ const TABS: Array<{ key: AdminTab; label: string; icon: typeof ShieldCheck }> = 
   { key: "users_offices", label: "المستخدمون والمكاتب", icon: Users },
   { key: "operations", label: "الطلبات والمعاينات", icon: CalendarClock },
   { key: "comms", label: "المحادثات والإشعارات", icon: MessageSquare },
+  { key: "promo", label: "الإشعارات الترويجية", icon: Megaphone },
   { key: "finance", label: "المالية والإعدادات", icon: Settings },
 ];
 
@@ -1058,6 +1062,9 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
               </Card>
             </div>
           ) : null}
+
+          {/* TAB 5.5: PROMOTIONAL CAMPAIGNS */}
+          {tab === "promo" ? <PromoCampaignsPanel /> : null}
 
           {/* TAB 6: FINANCE, SETTINGS & AUDIT LOG */}
           {tab === "finance" ? (

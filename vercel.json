@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/promo-campaigns",
+      "schedule": "0 8 * * *"
+    }
+  ]
+}

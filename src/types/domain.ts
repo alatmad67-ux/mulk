@@ -46,7 +46,8 @@ export type NotificationEventType =
   | "property_status_changed"
   | "request_matched"
   | "availability_reminder"
-  | "payment_commission_update";
+  | "payment_commission_update"
+  | "promotional_campaign";
 
 export interface NotificationPreferences {
   inApp: boolean;
@@ -289,6 +290,7 @@ export interface AppNotification {
   eventType: NotificationEventType;
   title: string;
   body: string;
+  imageUrl?: string | null;
   link: string;
   dedupeKey: string;
   isRead: boolean;
@@ -296,6 +298,36 @@ export interface AppNotification {
   fcmMessageId: string | null;
   createdAt: string;
   readAt: string | null;
+}
+
+export type PromoTargetAudience = "all" | "customer" | "owner" | "office";
+
+export type PromoCampaignStatus =
+  | "scheduled"
+  | "sending"
+  | "sent"
+  | "failed"
+  | "cancelled";
+
+export interface PromoCampaign {
+  id: string;
+  title: string;
+  body: string;
+  imageUrl: string | null;
+  link: string;
+  targetAudience: PromoTargetAudience;
+  status: PromoCampaignStatus;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  targetedCount: number;
+  inAppSentCount: number;
+  pushSuccessCount: number;
+  pushFailureCount: number;
+  invalidTokensRemoved: number;
+  errorSummary: string | null;
+  createdByAdminUid: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AdPackageConfig {
