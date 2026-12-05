@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, MessageSquare, PlusCircle, UserCircle2 } from "lucide-react";
 import { cn, formatArabicDate } from "@/lib/utils";
+import { toSafeArabicError } from "@/lib/errors";
 import type { Conversation } from "@/types/domain";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +47,7 @@ export default function ConversationsPage() {
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : "تعذر التحميل.");
+          setError(toSafeArabicError(err, "تعذر تحميل المحادثات."));
         }
       })
       .finally(() => {
@@ -78,7 +79,7 @@ export default function ConversationsPage() {
       }
       router.push(`/conversations/${json.conversation.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر بدء المحادثة.");
+      setError(toSafeArabicError(err, "تعذر بدء المحادثة."));
     } finally {
       setCreating(false);
     }

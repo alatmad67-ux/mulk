@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn, formatArabicDate } from "@/lib/utils";
+import { toSafeArabicError } from "@/lib/errors";
 import type { PromoCampaign, PromoTargetAudience } from "@/types/domain";
 import { CloudinaryUploadField } from "@/components/ui/cloudinary-upload-field";
 import { FcmPermissionCard } from "@/components/notifications/fcm-permission-card";
@@ -63,7 +64,7 @@ export function PromoCampaignsPanel() {
       if (!res.ok) throw new Error(json.error || "تعذر تحميل سجل الحملات.");
       setCampaigns(json.campaigns ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ غير متوقع.");
+      setError(toSafeArabicError(err, "تعذر تحميل سجل الحملات."));
     } finally {
       setLoading(false);
     }
@@ -82,7 +83,7 @@ export function PromoCampaignsPanel() {
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : "خطأ غير متوقع.");
+          setError(toSafeArabicError(err, "تعذر تحميل سجل الحملات."));
         }
       })
       .finally(() => {
@@ -146,7 +147,7 @@ export function PromoCampaignsPanel() {
       }
       await loadCampaigns();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر تنفيذ الطلب.");
+      setError(toSafeArabicError(err, "تعذر تنفيذ الطلب."));
     } finally {
       setBusy(null);
       setConfirmAllOpen(false);
@@ -184,7 +185,7 @@ export function PromoCampaignsPanel() {
       );
       await loadCampaigns();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر تنفيذ العملية.");
+      setError(toSafeArabicError(err, "تعذر تنفيذ العملية."));
     } finally {
       setBusy(null);
     }
@@ -206,7 +207,7 @@ export function PromoCampaignsPanel() {
       setNotice(`تم فحص الحملات المجدولة المستحقة: نُفّذت ${json.processed ?? 0} حملة.`);
       await loadCampaigns();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر التشغيل.");
+      setError(toSafeArabicError(err, "تعذر تشغيل المجدول."));
     } finally {
       setBusy(null);
     }

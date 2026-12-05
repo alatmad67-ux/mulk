@@ -59,9 +59,7 @@ export default function LoginPage() {
       <Card className="space-y-5">
         {!firebaseReady ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
-            {process.env.NODE_ENV === "production"
-              ? "خدمة تسجيل الدخول غير متاحة مؤقتاً ريثما تكتمل تهيئة المصادقة."
-              : "تنبيه تهيئة: مفاتيح Firebase للواجهة الأمامية غير مضافة في .env.local بعد. أضفها لتفعيل تسجيل الدخول الفعلي."}
+            خدمة تسجيل الدخول غير متاحة مؤقتاً، يرجى المحاولة بعد قليل.
           </div>
         ) : null}
 

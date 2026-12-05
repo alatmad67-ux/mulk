@@ -10,6 +10,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toSafeArabicError } from "@/lib/errors";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -76,7 +77,7 @@ export function PropertyDetailActions({
       if (!res.ok) throw new Error(json.error || "تعذر تحديث المفضلة.");
       setFavorited(Boolean(json.favorited));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر التحديث.");
+      setError(toSafeArabicError(err, "تعذر تحديث المفضلة."));
     } finally {
       setFavBusy(false);
     }
@@ -107,7 +108,7 @@ export function PropertyDetailActions({
       }
       router.push(`/conversations/${json.conversation.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر فتح المحادثة.");
+      setError(toSafeArabicError(err, "تعذر فتح المحادثة."));
     } finally {
       setChatBusy(false);
     }
@@ -140,7 +141,7 @@ export function PropertyDetailActions({
       setPreferredDate("");
       setNotes("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر الحجز.");
+      setError(toSafeArabicError(err, "تعذر إرسال طلب المعاينة."));
     } finally {
       setViewingBusy(false);
     }

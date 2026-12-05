@@ -14,6 +14,7 @@ import {
   MAX_IMAGE_BYTES,
   type UploadPurpose,
 } from "@/lib/cloudinary/shared";
+import { toSafeArabicError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -175,8 +176,7 @@ export function CloudinaryUploadField({
       onUploaded(asset);
       return asset;
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "فشل رفع الصورة.";
+      const msg = toSafeArabicError(err, "فشل رفع الصورة، يرجى المحاولة مجدداً.");
       setQueue((prev) =>
         prev.map((q) =>
           q.key === key ? { ...q, status: "error", error: msg } : q

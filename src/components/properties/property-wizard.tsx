@@ -27,6 +27,7 @@ import {
 } from "@/lib/constants/karbala";
 import { DEFAULT_AD_PACKAGES } from "@/lib/constants/packages";
 import { getDashboardPathForRole } from "@/lib/auth/roles";
+import { toSafeArabicError } from "@/lib/errors";
 import { cn, formatPriceIqd } from "@/lib/utils";
 import type {
   PackageCode,
@@ -368,7 +369,7 @@ export function PropertyWizard({
         router.push(getDashboardPathForRole(profile.role));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "حدث خطأ غير متوقع.");
+      setError(toSafeArabicError(err, "تعذر حفظ بيانات العقار، يرجى المحاولة مجدداً."));
     } finally {
       setSubmitting(false);
     }

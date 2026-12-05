@@ -4,6 +4,7 @@ import { requireServerUser } from "@/lib/auth/server";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { dispatchNotification } from "@/lib/notifications/service";
+import { buildRateLimitResponse, checkRateLimit } from "@/lib/security/rate-limit";
 import type { Conversation, PropertyListing, UserProfile } from "@/types/domain";
 
 async function findSuperAdminUid(
@@ -90,6 +91,15 @@ export async function POST(request: Request) {
   const auth = await requireServerUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const rl = checkRateLimit({
+    key: `conversations:create:${auth.user.uid}`,
+    limit: 20,
+    windowMs: 5 * 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
   }
 
   let body: { propertyId?: unknown; initialMessage?: unknown };

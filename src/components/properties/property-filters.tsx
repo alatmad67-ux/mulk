@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Search, SlidersHorizontal, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronUp, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import {
   KARBALA_DISTRICTS,
   PROPERTY_PURPOSE_LABELS,
@@ -38,6 +38,7 @@ export function PropertyFilters({
   const [minArea, setMinArea] = useState(initial.minArea ?? "");
   const [bedrooms, setBedrooms] = useState(initial.bedrooms ?? "");
   const [sort, setSort] = useState(initial.sort ?? "newest");
+  const [showAdvancedInCompact, setShowAdvancedInCompact] = useState(false);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -131,16 +132,31 @@ export function PropertyFilters({
             </Select>
           </div>
         ) : (
-          <div className="flex items-end">
-            <Button type="submit" variant="primary" className="w-full">
+          <div className="flex items-end gap-2">
+            <Button type="submit" variant="primary" className="flex-1">
               <Search className="h-4 w-4" />
-              <span>بحث في عقارات كربلاء</span>
+              <span>بحث</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowAdvancedInCompact((v) => !v)}
+              aria-expanded={showAdvancedInCompact}
+              className="shrink-0 px-3"
+              title="خيارات السعر والمساحة"
+            >
+              <SlidersHorizontal className="h-4 w-4 text-gold" />
+              {showAdvancedInCompact ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
             </Button>
           </div>
         )}
       </div>
 
-      {!compact ? (
+      {!compact || showAdvancedInCompact ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
@@ -193,23 +209,25 @@ export function PropertyFilters({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2 text-xs text-ink-muted">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-gold" />
-              <span>تُعرض العقارات المعتمدة والمنشورة بعد المراجعة الإدارية فقط.</span>
-            </div>
+          {!compact ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-gold" />
+                <span>تُعرض العقارات المعتمدة والمنشورة بعد المراجعة الإدارية فقط.</span>
+              </div>
 
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={handleReset}>
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>إعادة ضبط</span>
-              </Button>
-              <Button type="submit" variant="primary" size="sm">
-                <Search className="h-4 w-4" />
-                <span>تطبيق البحث</span>
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={handleReset}>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>إعادة ضبط</span>
+                </Button>
+                <Button type="submit" variant="primary" size="sm">
+                  <Search className="h-4 w-4" />
+                  <span>تطبيق البحث</span>
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : null}
         </>
       ) : null}
     </form>

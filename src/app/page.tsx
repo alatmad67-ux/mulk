@@ -1,15 +1,22 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import {
+  Building,
   Building2,
   Camera,
+  Castle,
   CheckCircle2,
   ClipboardList,
   Compass,
+  Home,
+  Landmark,
   ShieldCheck,
   Sparkles,
+  Store,
+  Trees,
   TrendingUp,
 } from "lucide-react";
+import { PROPERTY_TYPE_LABELS } from "@/lib/constants/karbala";
 import {
   fetchHomeShowcaseProperties,
   fetchPlatformSettings,
@@ -29,8 +36,8 @@ async function HomeShowcaseSection() {
     return (
       <EmptyState
         icon={<Building2 className="h-6 w-6" />}
-        title="المنصة جاهزة للربط مع قاعدة بيانات Firestore"
-        description="لا تُعرض بيانات عقارية وهمية هنا. بمجرد إضافة مفاتيح Firebase في ملف البيئة واعتماد الإعلانات، ستظهر العقارات المميزة والأحدث والأكثر مشاهدة تلقائياً."
+        title="العقارات غير متوفرة مؤقتاً"
+        description="تعذر تحميل قائمة العقارات حالياً، يمكنك استعراض الباقات أو إرسال طلب عقار وسنتواصل معك."
         action={
           <div className="flex flex-wrap justify-center gap-3">
             <Link href="/packages">
@@ -38,9 +45,9 @@ async function HomeShowcaseSection() {
                 استعراض باقات النشر
               </Button>
             </Link>
-            <Link href="/auth/register">
+            <Link href="/request-property">
               <Button variant="secondary" size="sm">
-                إنشاء حساب
+                اطلب عقاراً
               </Button>
             </Link>
           </div>
@@ -185,49 +192,91 @@ async function PackagesPreviewSection() {
   );
 }
 
+const QUICK_TYPE_LINKS = [
+  { key: "house", label: PROPERTY_TYPE_LABELS.house, icon: Home },
+  { key: "villa", label: PROPERTY_TYPE_LABELS.villa, icon: Castle },
+  { key: "apartment", label: PROPERTY_TYPE_LABELS.apartment, icon: Building2 },
+  { key: "land", label: PROPERTY_TYPE_LABELS.land, icon: Landmark },
+  { key: "commercial", label: PROPERTY_TYPE_LABELS.commercial, icon: Store },
+  { key: "building", label: PROPERTY_TYPE_LABELS.building, icon: Building },
+  { key: "farm", label: PROPERTY_TYPE_LABELS.farm, icon: Trees },
+] as const;
+
 export default function HomePage() {
   return (
-    <div className="space-y-14 pb-24 md:pb-16">
-      {/* Hero Section */}
+    <div className="space-y-8 sm:space-y-12 pb-14 md:pb-12">
+      {/* Compact Mobile-First Header & Search */}
       <section className="relative overflow-hidden border-b border-line bg-gradient-to-b from-navy/[0.04] via-transparent to-transparent dark:from-navy/40">
-        <div className="mx-auto max-w-7xl px-4 pt-10 pb-12 sm:px-6 sm:pt-14 sm:pb-16 lg:px-8 space-y-8">
-          <div className="max-w-3xl space-y-4">
-            <Badge tone="gold">
-              <Compass className="h-3.5 w-3.5" />
-              <span>عقارات كربلاء المقدسة</span>
-            </Badge>
+        <div className="mx-auto max-w-7xl px-4 pt-5 pb-6 sm:px-6 sm:pt-8 sm:pb-8 lg:px-8 space-y-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="max-w-2xl space-y-2">
+              <Badge tone="gold">
+                <Compass className="h-3.5 w-3.5" />
+                <span>عقارات كربلاء المقدسة</span>
+              </Badge>
 
-            <h1 className="text-3xl sm:text-5xl font-bold leading-[1.2] tracking-tight text-ink">
-              منصة <span className="text-gold font-[family-name:var(--font-display)]">مُلك</span>{" "}
-              للعقارات الموثوقة في كربلاء المقدسة
-            </h1>
+              <h1 className="text-2xl sm:text-4xl font-bold leading-snug tracking-tight text-ink">
+                منصة <span className="text-gold font-[family-name:var(--font-display)]">مُلك</span>{" "}
+                للعقارات الموثوقة في كربلاء
+              </h1>
 
-            <p className="text-base sm:text-lg leading-relaxed text-ink-secondary">
-              تصفح العقارات السكنية والتجارية للبيع والإيجار في أحياء كربلاء،
-              تواصل مع مكاتب عقارية معتمدة، أو اترك إدارة المعاينات والصفقات لفريق
-              مُلك مع مراجعة دقيقة لكل إعلان قبل النشر.
-            </p>
+              <p className="text-sm sm:text-base text-ink-secondary">
+                عقارات سكنية وتجارية للبيع والإيجار بإشراف إداري مباشر ومكاتب معتمدة.
+              </p>
+            </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link href="/properties">
-                <Button variant="primary" size="lg">
-                  تصفح العقارات
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Link href="/properties?purpose=sale">
+                <Button variant="secondary" size="sm">
+                  عقارات للبيع
+                </Button>
+              </Link>
+              <Link href="/properties?purpose=rent">
+                <Button variant="secondary" size="sm">
+                  عقارات للإيجار
                 </Button>
               </Link>
               <Link href="/request-property">
-                <Button variant="secondary" size="lg">
-                  <ClipboardList className="h-4 w-4 text-gold" />
-                  <span>اطلب عقاراً بمواصفاتك</span>
+                <Button variant="primary" size="sm">
+                  <ClipboardList className="h-4 w-4" />
+                  <span>اطلب عقاراً</span>
                 </Button>
               </Link>
             </div>
           </div>
 
           <PropertyFilters compact />
+
+          {/* Quick Property Type Strip */}
+          <div
+            aria-label="تصفح حسب نوع العقار"
+            className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
+          >
+            <Link
+              href="/properties"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl border border-gold/40 bg-gold-soft px-3.5 py-2 text-xs font-semibold text-navy dark:text-gold transition-colors hover:border-gold"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>جميع العقارات</span>
+            </Link>
+            {QUICK_TYPE_LINKS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.key}
+                  href={`/properties?propertyType=${item.key}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-gold/50 hover:text-ink"
+                >
+                  <Icon className="h-3.5 w-3.5 text-gold" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Dynamic Listings Showcase */}
+      {/* Dynamic Listings Showcase (Featured, Latest, Most Viewed near top) */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Suspense
           fallback={
@@ -242,67 +291,68 @@ export default function HomePage() {
         </Suspense>
       </section>
 
-      {/* Core Platform Pillars */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
-        <div className="space-y-1.5">
-          <h2 className="text-xl sm:text-2xl font-bold text-ink">
-            تجربة عقارية مبنية على الثقة والوضوح
-          </h2>
-          <p className="text-sm text-ink-secondary">
-            تصميم عملي يخدم الزبون وصاحب العقار والمكتب العقاري بإشراف إداري مباشر.
-          </p>
+      {/* Compact Services & Request CTA */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-lg sm:text-2xl font-bold text-ink">
+              خدمات مُلك في كربلاء
+            </h2>
+            <p className="text-xs sm:text-sm text-ink-secondary">
+              مراجعة كل إعلان قبل النشر، مكاتب عقارية معتمدة، وطلب عقار مخصص.
+            </p>
+          </div>
+          <Link href="/offices" className="text-xs sm:text-sm font-medium text-gold hover:underline">
+            تصفح المكاتب العقارية المعتمدة
+          </Link>
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          <Card interactive className="space-y-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card interactive className="space-y-2 p-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-ink">
+            <h3 className="text-sm sm:text-base font-semibold text-ink">
               مراجعة قبل النشر
             </h3>
-            <p className="text-xs sm:text-sm leading-relaxed text-ink-secondary">
-              كل إعلان عقاري يمر بمراجعة إدارة مُلك للتأكد من وضوح البيانات
-              والمصداقية قبل ظهوره للزوار.
+            <p className="text-xs leading-relaxed text-ink-secondary">
+              مراجعة إدارية لكل إعلان للتحقق من وضوح البيانات والأسعار في كربلاء.
             </p>
           </Card>
 
-          <Card interactive className="space-y-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+          <Card interactive className="space-y-2 p-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
               <Building2 className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-ink">
+            <h3 className="text-sm sm:text-base font-semibold text-ink">
               مكاتب كربلاء المعتمدة
             </h3>
-            <p className="text-xs sm:text-sm leading-relaxed text-ink-secondary">
-              حساب واحد لكل مكتب مع صفحة عامة وموافقة إدارية مسبقة وإدارة واضحة
-              للاتفاقيات والعمولات.
+            <p className="text-xs leading-relaxed text-ink-secondary">
+              مكاتب عقارية موثقة وصفحات مخصصة لكل مكتب بعد الاعتماد الإداري.
             </p>
           </Card>
 
-          <Card interactive className="space-y-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+          <Card interactive className="space-y-2 p-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
               <Camera className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-ink">
-              حجز تصوير احترافي
+            <h3 className="text-sm sm:text-base font-semibold text-ink">
+              تصوير احترافي للعقار
             </h3>
-            <p className="text-xs sm:text-sm leading-relaxed text-ink-secondary">
-              إمكانية حجز جلسة تصوير احترافية لإظهار العقار بأعلى جودة وزيادة
-              فرص البيع أو الإيجار.
+            <p className="text-xs leading-relaxed text-ink-secondary">
+              حجز جلسة تصوير احترافية لإبراز تفاصيل العقار وتسريع البيع أو الإيجار.
             </p>
           </Card>
 
-          <Card interactive className="space-y-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+          <Card interactive className="space-y-2 p-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
               <ClipboardList className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-ink">
-              قسم «اطلب عقاراً»
+            <h3 className="text-sm sm:text-base font-semibold text-ink">
+              ميزة «اطلب عقاراً»
             </h3>
-            <p className="text-xs sm:text-sm leading-relaxed text-ink-secondary">
-              سجّل مواصفاتك وميزانيتك والأحياء المفضلة في كربلاء ليصلك تنبيه
-              عند توفر العقار المطابق.
+            <p className="text-xs leading-relaxed text-ink-secondary">
+              أضف مواصفاتك وميزانيتك ليصلك إشعار فوري عند توفر عقار مطابق.
             </p>
           </Card>
         </div>

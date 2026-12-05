@@ -7,6 +7,8 @@ import {
   MAX_IMAGE_BYTES,
 } from "@/lib/cloudinary/server";
 import { isCloudinaryConfigured } from "@/lib/env";
+import { sanitizeForLog } from "@/lib/errors";
+import { buildRateLimitResponse, checkRateLimit } from "@/lib/security/rate-limit";
 
 interface SignBody {
   purpose?: unknown;
@@ -18,8 +20,7 @@ export async function POST(request: Request) {
   if (!isCloudinaryConfigured()) {
     return NextResponse.json(
       {
-        error:
-          "إعدادات Cloudinary غير مكتملة على الخادم. يرجى إضافة مفاتيح CLOUDINARY في .env.local.",
+        error: "خدمة رفع الصور غير متاحة مؤقتاً، يرجى المحاولة لاحقاً.",
       },
       { status: 503 }
     );
@@ -28,6 +29,15 @@ export async function POST(request: Request) {
   const auth = await requireServerUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const rl = checkRateLimit({
+    key: `cloudinary:sign:${auth.user.uid}`,
+    limit: 35,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
   }
 
   let body: SignBody;
@@ -97,8 +107,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(signed);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "تعذر إنشاء توقيع رفع الصور.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[cloudinary/sign]", sanitizeForLog(err));
+    return NextResponse.json(
+      { error: "تعذر تجهيز رفع الصورة حالياً، يرجى المحاولة مجدداً." },
+      { status: 500 }
+    );
   }
 }

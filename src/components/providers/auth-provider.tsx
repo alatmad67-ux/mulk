@@ -20,6 +20,7 @@ import {
   type User,
 } from "firebase/auth";
 import { isFirebaseClientConfigured } from "@/lib/env";
+import { toSafeArabicError } from "@/lib/errors";
 import {
   createGoogleAuthProvider,
   getFirebaseAuth,
@@ -67,37 +68,10 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function translateFirebaseError(err: unknown): string {
-  const code =
-    typeof err === "object" && err !== null && "code" in err
-      ? String((err as { code?: unknown }).code)
-      : "";
-
-  switch (code) {
-    case "auth/invalid-credential":
-    case "auth/wrong-password":
-    case "auth/user-not-found":
-      return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
-    case "auth/email-already-in-use":
-      return "هذا البريد الإلكتروني مسجل مسبقاً في منصة مُلك.";
-    case "auth/weak-password":
-      return "كلمة المرور ضعيفة جداً؛ يرجى اختيار كلمة مرور من 6 أحرف على الأقل.";
-    case "auth/invalid-email":
-      return "صيغة البريد الإلكتروني غير صحيحة.";
-    case "auth/too-many-requests":
-      return "تم إجراء محاولات كثيرة متتالية. يرجى الانتظار قليلاً والمحاولة مجدداً.";
-    case "auth/popup-closed-by-user":
-      return "تم إغلاق نافذة تسجيل الدخول عبر Google قبل إتمام العملية.";
-    case "auth/popup-blocked":
-      return "تم حظر نافذة تسجيل الدخول المنبثقة من المتصفح. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.";
-    case "auth/unauthorized-domain":
-      return "نطاق الموقع غير مضاف ضمن النطاقات المصرح بها في إعدادات Firebase Auth (Authorized Domains).";
-    case "auth/network-request-failed":
-      return "تعذر الاتصال بخدمة المصادقة. تحقق من اتصال الإنترنت.";
-    default:
-      return err instanceof Error && err.message
-        ? err.message
-        : "حدث خطأ غير متوقع أثناء المصادقة.";
-  }
+  return toSafeArabicError(
+    err,
+    "حدث خطأ أثناء المصادقة، يرجى المحاولة مجدداً."
+  );
 }
 
 async function syncServerSession(params: {

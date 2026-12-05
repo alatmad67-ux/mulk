@@ -3,6 +3,7 @@ import { requireServerUser } from "@/lib/auth/server";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { dispatchNotification } from "@/lib/notifications/service";
+import { buildRateLimitResponse, checkRateLimit } from "@/lib/security/rate-limit";
 import type { PropertyListing, ViewingAppointment } from "@/types/domain";
 
 export async function GET() {
@@ -47,6 +48,15 @@ export async function POST(request: Request) {
   const auth = await requireServerUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const rl = checkRateLimit({
+    key: `viewings:create:${auth.user.uid}`,
+    limit: 15,
+    windowMs: 5 * 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
   }
 
   let body: {

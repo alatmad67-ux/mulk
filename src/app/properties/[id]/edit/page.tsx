@@ -3,6 +3,7 @@
 import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/components/providers/auth-provider";
+import { toSafeArabicError } from "@/lib/errors";
 import { PropertyWizard } from "@/components/properties/property-wizard";
 import type { UploadedCloudinaryAsset } from "@/components/ui/cloudinary-upload-field";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ function EditPropertyContent({
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : "تعذر تحميل العقار.");
+          setError(toSafeArabicError(err, "تعذر تحميل بيانات العقار."));
         }
       } finally {
         if (active) setFetching(false);

@@ -4,6 +4,7 @@ import { requireServerUser } from "@/lib/auth/server";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { dispatchNotification } from "@/lib/notifications/service";
+import { buildRateLimitResponse, checkRateLimit } from "@/lib/security/rate-limit";
 import type { ChatMessage, Conversation } from "@/types/domain";
 
 const ACTIVE_VIEWER_WINDOW_MS = 30_000;
@@ -15,6 +16,15 @@ export async function POST(
   const auth = await requireServerUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const rl = checkRateLimit({
+    key: `messages:send:${auth.user.uid}`,
+    limit: 40,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
   }
 
   const { id } = await context.params;

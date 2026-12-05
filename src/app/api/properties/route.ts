@@ -4,6 +4,7 @@ import { fetchPlatformSettings } from "@/lib/data/public-queries";
 import { matchPropertyWithOpenRequests } from "@/lib/data/matching";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { buildRateLimitResponse, checkRateLimit } from "@/lib/security/rate-limit";
 import type {
   ModerationStatus,
   PackageCode,
@@ -77,6 +78,15 @@ export async function POST(request: Request) {
       { error: "إضافة العقارات متاحة لأصحاب العقارات والمكاتب والمدير فقط." },
       { status: 403 }
     );
+  }
+
+  const rl = checkRateLimit({
+    key: `properties:create:${auth.user.uid}`,
+    limit: 12,
+    windowMs: 5 * 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
   }
 
   if (profile.role === "office" && profile.accountStatus !== "active") {

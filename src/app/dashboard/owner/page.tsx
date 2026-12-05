@@ -22,6 +22,7 @@ import {
 } from "@/lib/constants/karbala";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
+import { toSafeArabicError } from "@/lib/errors";
 import { formatAreaSqm, formatPriceIqd } from "@/lib/utils";
 import type {
   AvailabilityStatus,
@@ -108,7 +109,7 @@ function OwnerDashboardContent({ profile }: { profile: UserProfile }) {
       if (!res.ok) throw new Error(json.error || "تعذر تحديث العقار.");
       setFeedback(successMsg);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر التحديث.");
+      setError(toSafeArabicError(err, "تعذر التحديث."));
     } finally {
       setBusyId(null);
     }
@@ -124,7 +125,7 @@ function OwnerDashboardContent({ profile }: { profile: UserProfile }) {
       if (!res.ok) throw new Error(json.error || "تعذر حذف الإعلان.");
       setFeedback("تم حذف الإعلان.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر الحذف.");
+      setError(toSafeArabicError(err, "تعذر الحذف."));
     } finally {
       setBusyId(null);
     }
@@ -154,7 +155,7 @@ function OwnerDashboardContent({ profile }: { profile: UserProfile }) {
       setPhotoAddress("");
       setPhotoNotes("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر الحجز.");
+      setError(toSafeArabicError(err, "تعذر الحجز."));
     } finally {
       setBookingBusy(false);
     }

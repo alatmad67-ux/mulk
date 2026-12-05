@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   CreditCard,
+  Download,
   Edit3,
   Loader2,
   Megaphone,
@@ -32,6 +33,7 @@ import {
   PROPERTY_TYPE_LABELS,
 } from "@/lib/constants/karbala";
 import { ROLE_LABELS_AR } from "@/lib/auth/roles";
+import { toSafeArabicError } from "@/lib/errors";
 import { cn, formatArabicDate, formatPriceIqd } from "@/lib/utils";
 import type {
   AdPackageConfig,
@@ -164,7 +166,7 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
       if (photo) setPhotoFee(String(photo.priceIqd));
       setReminderDays(String(json.settings.availabilityReminderDays ?? 30));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ غير متوقع.");
+      setError(toSafeArabicError(err, "تعذر تحميل بيانات لوحة المدير العام."));
     } finally {
       setLoading(false);
     }
@@ -198,7 +200,7 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : "خطأ غير متوقع.");
+          setError(toSafeArabicError(err, "تعذر تحميل بيانات لوحة المدير العام."));
         }
       })
       .finally(() => {
@@ -230,7 +232,7 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
       if (successMsg) setNotice(successMsg);
       await fetchOverviewData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر تنفيذ العملية.");
+      setError(toSafeArabicError(err, "تعذر تنفيذ العملية."));
     } finally {
       setActionBusy(null);
     }
@@ -1364,6 +1366,45 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
                       حفظ الإعدادات
                     </Button>
                   </form>
+
+                  <div className="border-t border-line pt-4 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-ink-muted">
+                      تصدير نسخة احتياطية (JSON) من بيانات العقارات والحجوزات والدفعات الحالية:
+                    </p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        if (!data) return;
+                        const snapshot = {
+                          exportedAt: new Date().toISOString(),
+                          platform: "mulk-karbala",
+                          stats: data.stats,
+                          settings: data.settings,
+                          properties: data.properties,
+                          offices: data.offices,
+                          requests: data.requests,
+                          viewings: data.viewings,
+                          payments: data.payments,
+                          commissions: data.commissions,
+                        };
+                        const blob = new Blob(
+                          [JSON.stringify(snapshot, null, 2)],
+                          { type: "application/json;charset=utf-8" }
+                        );
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `mulk-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>تصدير نسخة احتياطية</span>
+                    </Button>
+                  </div>
                 </Card>
               </div>
 

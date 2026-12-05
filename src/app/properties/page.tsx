@@ -79,8 +79,8 @@ async function PropertiesResults({
       {!result.configured ? (
         <EmptyState
           icon={<Building2 className="h-6 w-6" />}
-          title="قاعدة بيانات العقارات غير مهيأة بعد"
-          description="أكمل إعداد متغيرات Firebase Admin في .env.local لعرض العقارات الحية المخزنة في Firestore."
+          title="العقارات غير متوفرة مؤقتاً"
+          description="تعذر الاتصال بقائمة العقارات حالياً، يرجى تحديث الصفحة بعد قليل."
         />
       ) : result.data.length === 0 ? (
         <EmptyState

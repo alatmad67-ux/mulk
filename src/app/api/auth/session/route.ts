@@ -13,6 +13,11 @@ import {
   SESSION_DURATION_MS,
   writeAuditLog,
 } from "@/lib/auth/server";
+import {
+  buildRateLimitResponse,
+  checkRateLimit,
+  getClientIp,
+} from "@/lib/security/rate-limit";
 import { slugifyOfficeName } from "@/lib/utils";
 import type { RealEstateOffice, UserProfile, UserRole } from "@/types/domain";
 
@@ -33,14 +38,21 @@ interface SessionPostBody {
 }
 
 export async function POST(request: Request) {
+  const ip = getClientIp(request);
+  const rl = checkRateLimit({
+    key: `auth:session:${ip}`,
+    limit: 20,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
+  }
+
   const admin = getAdminServices();
   if (!admin) {
     return NextResponse.json(
       {
-        error:
-          process.env.NODE_ENV === "production"
-            ? "خدمة المصادقة الخادمية غير مكتملة الإعداد حالياً."
-            : "خادم Firebase Admin غير مهيأ بعد. أضف متغيرات البيئة المطلوبة في .env.local.",
+        error: "خدمة المصادقة غير متوفرة مؤقتاً، يرجى المحاولة لاحقاً.",
       },
       { status: 503 }
     );

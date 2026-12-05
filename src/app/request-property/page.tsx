@@ -11,6 +11,7 @@ import {
 } from "@/lib/constants/karbala";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
+import { toSafeArabicError } from "@/lib/errors";
 import type { PropertyPurpose, PropertyType } from "@/types/domain";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Badge } from "@/components/ui/badge";
@@ -45,9 +46,7 @@ export default function RequestPropertyPage() {
 
     const db = getFirebaseDb();
     if (!db || !firebaseReady) {
-      setError(
-        "خدمة قاعدة البيانات غير مهيأة بعد؛ أضف مفاتيح Firebase في .env.local."
-      );
+      setError("الخدمة غير متاحة مؤقتاً، يرجى المحاولة بعد قليل.");
       return;
     }
 
@@ -76,9 +75,10 @@ export default function RequestPropertyPage() {
       setNotes("");
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "تعذر إرسال الطلب حالياً. تحقق من صلاحيات الحساب."
+        toSafeArabicError(
+          err,
+          "تعذر إرسال الطلب حالياً، يرجى التحقق من اتصالك والمحاولة مجدداً."
+        )
       );
     } finally {
       setSubmitting(false);

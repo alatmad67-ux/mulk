@@ -25,19 +25,45 @@ export function PropertyGallery({ title, images }: PropertyGalleryProps) {
   const [zoomed, setZoomed] = useState(false);
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
   const touchStartX = useRef<number | null>(null);
+  const pushedHistoryRef = useRef(false);
 
   const total = images.length;
   const safeIndex = total > 0 ? Math.min(activeIndex, total - 1) : 0;
 
-  const openAt = useCallback((index: number) => {
-    setActiveIndex(index);
-    setZoomed(false);
-    setLightboxOpen(true);
-  }, []);
+  const openAt = useCallback(
+    (index: number) => {
+      if (
+        !lightboxOpen &&
+        typeof window !== "undefined" &&
+        !pushedHistoryRef.current
+      ) {
+        const currentState =
+          typeof window.history.state === "object" && window.history.state !== null
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        if (!currentState.mulkGalleryLightbox) {
+          window.history.pushState(
+            { ...currentState, mulkGalleryLightbox: true },
+            "",
+            window.location.href
+          );
+          pushedHistoryRef.current = true;
+        }
+      }
+      setActiveIndex(index);
+      setZoomed(false);
+      setLightboxOpen(true);
+    },
+    [lightboxOpen]
+  );
 
   const closeLightbox = useCallback(() => {
     setLightboxOpen(false);
     setZoomed(false);
+    if (pushedHistoryRef.current && typeof window !== "undefined") {
+      pushedHistoryRef.current = false;
+      window.history.back();
+    }
   }, []);
 
   const goPrev = useCallback(() => {
@@ -54,13 +80,29 @@ export function PropertyGallery({ title, images }: PropertyGalleryProps) {
 
   useEffect(() => {
     if (!lightboxOpen) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") closeLightbox();
       else if (e.key === "ArrowLeft") goNext();
       else if (e.key === "ArrowRight") goPrev();
     }
+
+    function onPopState() {
+      pushedHistoryRef.current = false;
+      setLightboxOpen(false);
+      setZoomed(false);
+    }
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("popstate", onPopState);
+    };
   }, [lightboxOpen, closeLightbox, goNext, goPrev]);
 
   function markBroken(url: string) {
@@ -201,7 +243,14 @@ export function PropertyGallery({ title, images }: PropertyGalleryProps) {
           </div>
 
           {/* Main Image Stage */}
-          <div className="relative flex-1 flex items-center justify-center overflow-auto p-4">
+          <div
+            className="relative flex-1 flex items-center justify-center overflow-auto p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                closeLightbox();
+              }
+            }}
+          >
             {total > 1 ? (
               <button
                 type="button"
@@ -271,6 +320,8 @@ export function PropertyGallery({ title, images }: PropertyGalleryProps) {
                     <img
                       src={url}
                       alt={`مصغرة ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover"
                       onError={() => markBroken(url)}
                     />

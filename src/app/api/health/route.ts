@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
+import { getServerSessionUser } from "@/lib/auth/server";
 import {
   getEnvDiagnostics,
   getServerIntegrationReadiness,
@@ -30,6 +31,25 @@ function extractSafeErrorCode(err: unknown): string {
 export async function GET() {
   try {
     await connection();
+    const sessionUser = await getServerSessionUser();
+    const isSuperAdmin = sessionUser?.profile.role === "super_admin";
+
+    if (!isSuperAdmin) {
+      return NextResponse.json(
+        {
+          ok: true,
+          service: "mulk-karbala",
+          status: "operational",
+          timestamp: new Date().toISOString(),
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        }
+      );
+    }
+
     const integrations = getServerIntegrationReadiness();
     const envDiagnostics = getEnvDiagnostics();
 
@@ -142,12 +162,11 @@ export async function GET() {
         },
       }
     );
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         service: "mulk-karbala",
         status: "diagnostic_error",
-        error: extractSafeErrorCode(err),
         timestamp: new Date().toISOString(),
       },
       {

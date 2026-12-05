@@ -14,6 +14,7 @@ import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { AlertCircle, ArrowRight, Loader2, Send, UserCircle2 } from "lucide-react";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
+import { toSafeArabicError } from "@/lib/errors";
 import { cn, formatArabicDate } from "@/lib/utils";
 import type { ChatMessage, Conversation } from "@/types/domain";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -83,7 +84,7 @@ function ConversationDetailContent({
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر تحميل المحادثة.");
+      setError(toSafeArabicError(err, "تعذر تحميل المحادثة، يرجى المحاولة مجدداً."));
     } finally {
       setLoadingChat(false);
     }
@@ -113,7 +114,7 @@ function ConversationDetailContent({
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : "تعذر تحميل المحادثة.");
+          setError(toSafeArabicError(err, "تعذر تحميل المحادثة."));
         }
       })
       .finally(() => {
@@ -215,7 +216,7 @@ function ConversationDetailContent({
       }
       setTimeout(() => scrollToBottom(true), 40);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر الإرسال.");
+      setError(toSafeArabicError(err, "تعذر إرسال الرسالة، يرجى المحاولة مجدداً."));
     } finally {
       setSending(false);
     }

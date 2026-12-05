@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getFirebaseDb } from "@/lib/firebase/client";
+import { toSafeArabicError } from "@/lib/errors";
 import { cn, formatArabicDate } from "@/lib/utils";
 import type { AppNotification, NotificationEventType } from "@/types/domain";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -69,7 +70,7 @@ export default function NotificationsPage() {
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : "تعذر تحميل الإشعارات.");
+          setError(toSafeArabicError(err, "تعذر تحميل الإشعارات، يرجى المحاولة مجدداً."));
         }
       })
       .finally(() => {
