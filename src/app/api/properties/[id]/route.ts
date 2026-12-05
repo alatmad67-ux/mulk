@@ -159,6 +159,9 @@ export async function PATCH(
     update.priceIqd = Math.max(0, Math.round(Number(body.priceIqd)));
     editedCoreFields = true;
   }
+  if (typeof body.isNegotiable === "boolean") {
+    update.isNegotiable = body.isNegotiable;
+  }
   if (body.areaSqm !== undefined && Number.isFinite(Number(body.areaSqm)) && Number(body.areaSqm) > 0) {
     update.areaSqm = Math.round(Number(body.areaSqm));
     editedCoreFields = true;

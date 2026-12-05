@@ -13,6 +13,7 @@ import {
   SESSION_DURATION_MS,
   writeAuditLog,
 } from "@/lib/auth/server";
+import { dispatchNotification } from "@/lib/notifications/service";
 import {
   buildRateLimitResponse,
   checkRateLimit,
@@ -28,13 +29,27 @@ interface SessionPostBody {
   phone?: string;
   officeDetails?: {
     name?: string;
+    responsibleName?: string;
     licenseNumber?: string;
+    governorate?: string;
     district?: string;
     address?: string;
     phone?: string;
     whatsapp?: string;
     bio?: string;
+    logoUrl?: string | null;
+    coverUrl?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    establishedYear?: number | null;
   };
+}
+
+function isSafeCloudinaryUrl(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith("https://res.cloudinary.com/")) return null;
+  return trimmed.slice(0, 500);
 }
 
 export async function POST(request: Request) {
@@ -120,6 +135,21 @@ export async function POST(request: Request) {
       });
       profile = synced.profile;
     } else {
+      // New Firebase Auth user (Google or Email): NEVER silently assign customer without explicit onboarding choice
+      if (!matchesBootstrap && !isRegisterableRole(body.requestedRole)) {
+        return NextResponse.json({
+          ok: true,
+          needsOnboarding: true,
+          profile: null,
+          prefill: {
+            uid,
+            email,
+            displayName: (decoded.name ?? "").trim().slice(0, 80),
+            photoURL: decoded.picture ?? null,
+          },
+        });
+      }
+
       const requestedSafeRole: UserRole = isRegisterableRole(body.requestedRole)
         ? body.requestedRole
         : "customer";
@@ -130,6 +160,25 @@ export async function POST(request: Request) {
           .slice(0, 80);
       const cleanPhone = (body.phone ?? "").trim().slice(0, 30);
 
+      if (!matchesBootstrap && cleanName.length < 2) {
+        return NextResponse.json(
+          { error: "يرجى إدخال الاسم الكامل لإكمال التسجيل." },
+          { status: 400 }
+        );
+      }
+
+      if (
+        !matchesBootstrap &&
+        (requestedSafeRole === "owner" || requestedSafeRole === "office") &&
+        cleanPhone.length < 7 &&
+        (body.officeDetails?.phone ?? "").trim().length < 7
+      ) {
+        return NextResponse.json(
+          { error: "يرجى إدخال رقم هاتف صحيح للتواصل." },
+          { status: 400 }
+        );
+      }
+
       if (requestedSafeRole === "office" && !matchesBootstrap) {
         const officeName = (body.officeDetails?.name ?? "").trim();
         if (officeName.length < 2) {
@@ -139,23 +188,57 @@ export async function POST(request: Request) {
           );
         }
 
+        const officePhone = (body.officeDetails?.phone ?? cleanPhone).trim().slice(0, 30);
         const officeId = admin.db.collection(COLLECTIONS.OFFICES).doc().id;
         const officeRef = admin.db.collection(COLLECTIONS.OFFICES).doc(officeId);
+
+        const latRaw = Number(body.officeDetails?.lat);
+        const lngRaw = Number(body.officeDetails?.lng);
+        const hasValidCoords =
+          Number.isFinite(latRaw) &&
+          Number.isFinite(lngRaw) &&
+          latRaw !== 0 &&
+          lngRaw !== 0;
+
+        const yearRaw = Number(body.officeDetails?.establishedYear);
+        const establishedYear =
+          Number.isFinite(yearRaw) && yearRaw >= 1950 && yearRaw <= new Date().getFullYear()
+            ? Math.round(yearRaw)
+            : null;
+
         const officeRecord: RealEstateOffice = {
           id: officeId,
           ownerUid: uid,
           name: officeName.slice(0, 100),
+          responsibleName: (
+            body.officeDetails?.responsibleName ?? cleanName
+          )
+            .trim()
+            .slice(0, 80),
+          email,
           slug: slugifyOfficeName(officeName, uid),
+          previousSlugs: [],
           licenseNumber: (body.officeDetails?.licenseNumber ?? "").trim().slice(0, 50),
+          governorate: (body.officeDetails?.governorate ?? "كربلاء المقدسة")
+            .trim()
+            .slice(0, 60),
           district: (body.officeDetails?.district ?? "حي الحسين").trim().slice(0, 60),
           address: (body.officeDetails?.address ?? "").trim().slice(0, 160),
-          phone: (body.officeDetails?.phone ?? cleanPhone).trim().slice(0, 30),
-          whatsapp: (body.officeDetails?.whatsapp ?? cleanPhone).trim().slice(0, 30),
+          location: hasValidCoords ? { lat: latRaw, lng: lngRaw } : null,
+          phone: officePhone,
+          whatsapp: (body.officeDetails?.whatsapp ?? officePhone).trim().slice(0, 30),
           bio: (body.officeDetails?.bio ?? "").trim().slice(0, 600),
-          logoUrl: null,
-          coverUrl: null,
+          services: [],
+          establishedYear,
+          logoUrl: isSafeCloudinaryUrl(body.officeDetails?.logoUrl),
+          coverUrl: isSafeCloudinaryUrl(body.officeDetails?.coverUrl),
           status: "pending_approval",
           verifiedByAdmin: false,
+          rejectionReason: null,
+          reviewedByAdminUid: null,
+          reviewedAt: null,
+          reviewsCount: 0,
+          ratingAverage: null,
           commissionAgreement: null,
           stats: {
             activeListings: 0,
@@ -170,11 +253,12 @@ export async function POST(request: Request) {
           email,
           emailVerified,
           displayName: cleanName,
-          phone: cleanPhone,
+          phone: cleanPhone || officePhone,
           photoURL: decoded.picture ?? null,
           role: "office",
           accountStatus: "pending_approval",
           officeId,
+          onboardingCompleted: true,
           fcmTokens: [],
           notificationPrefs: {
             inApp: true,
@@ -189,6 +273,40 @@ export async function POST(request: Request) {
           tx.set(userRef, profile);
           tx.set(officeRef, officeRecord);
         });
+
+        try {
+          const userRecord = await admin.auth.getUser(uid);
+          await admin.auth.setCustomUserClaims(uid, {
+            ...(userRecord.customClaims ?? {}),
+            role: "office",
+            officeStatus: "pending_approval",
+            officeId,
+          });
+        } catch {
+          // Non-fatal custom claim sync
+        }
+
+        // Notify Super Admin of new office application
+        try {
+          const superAdminSnap = await admin.db
+            .collection(COLLECTIONS.USERS)
+            .where("role", "==", "super_admin")
+            .limit(1)
+            .get();
+          const adminUid = superAdminSnap.docs[0]?.id;
+          if (adminUid) {
+            await dispatchNotification({
+              recipientUid: adminUid,
+              eventType: "listing_approved",
+              title: "طلب تسجيل مكتب عقاري جديد",
+              body: `تقدّم مكتب «${officeRecord.name}» بطلب اعتماد جديد ويحتاج لمراجعتك.`,
+              link: "/dashboard/admin",
+              dedupeKey: `new_office:${officeId}`,
+            });
+          }
+        } catch {
+          // Non-fatal notification
+        }
       } else {
         profile = await admin.db.runTransaction(async (tx) => {
           let initialRole: UserRole = requestedSafeRole;
@@ -223,6 +341,7 @@ export async function POST(request: Request) {
             role: initialRole,
             accountStatus: "active",
             officeId: null,
+            onboardingCompleted: true,
             fcmTokens: [],
             notificationPrefs: {
               inApp: true,
@@ -237,16 +356,17 @@ export async function POST(request: Request) {
           return newProfile;
         });
 
+        try {
+          const userRecord = await admin.auth.getUser(uid);
+          await admin.auth.setCustomUserClaims(uid, {
+            ...(userRecord.customClaims ?? {}),
+            role: profile.role,
+          });
+        } catch {
+          // Non-fatal if custom claims update fails temporarily
+        }
+
         if (bootstrappedNow) {
-          try {
-            const userRecord = await admin.auth.getUser(uid);
-            await admin.auth.setCustomUserClaims(uid, {
-              ...(userRecord.customClaims ?? {}),
-              role: "super_admin",
-            });
-          } catch {
-            // Non-fatal if custom claims update fails temporarily
-          }
           await writeAuditLog({
             actorUid: uid,
             actorRole: "super_admin",
@@ -274,6 +394,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
+      needsOnboarding: false,
       profile,
     });
   } catch {

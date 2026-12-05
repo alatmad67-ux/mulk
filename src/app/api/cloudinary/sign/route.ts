@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireServerUser } from "@/lib/auth/server";
+import { getAdminServices } from "@/lib/firebase/admin";
 import {
   createSignedCloudinaryUpload,
   isAllowedImageMime,
@@ -26,20 +27,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const auth = await requireServerUser();
-  if (!auth.ok) {
-    return NextResponse.json({ error: auth.error }, { status: auth.status });
-  }
-
-  const rl = checkRateLimit({
-    key: `cloudinary:sign:${auth.user.uid}`,
-    limit: 35,
-    windowMs: 60_000,
-  });
-  if (!rl.allowed) {
-    return buildRateLimitResponse(rl.retryAfterSec);
-  }
-
   let body: SignBody;
   try {
     body = (await request.json()) as SignBody;
@@ -55,6 +42,57 @@ export async function POST(request: Request) {
       { error: "غرض رفع الصورة غير مسموح به." },
       { status: 400 }
     );
+  }
+
+  let signerUid = "";
+  const auth = await requireServerUser();
+  if (auth.ok) {
+    signerUid = auth.user.uid;
+    const { role, accountStatus } = auth.user.profile;
+    if (
+      body.purpose === "property" &&
+      !["owner", "office", "super_admin"].includes(role)
+    ) {
+      return NextResponse.json(
+        { error: "رفع صور العقارات مخصص لأصحاب العقارات والمكاتب والإدارة." },
+        { status: 403 }
+      );
+    }
+    if (
+      body.purpose === "property" &&
+      role === "office" &&
+      accountStatus !== "active"
+    ) {
+      return NextResponse.json(
+        { error: "يجب تفعيل حساب المكتب العقاري من الإدارة قبل رفع صور العقارات." },
+        { status: 403 }
+      );
+    }
+  } else if (body.purpose === "office_logo" || body.purpose === "office_cover") {
+    // Allow authenticated Firebase users mid-onboarding to upload office logo/cover securely
+    const authHeader = request.headers.get("authorization");
+    const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const admin = getAdminServices();
+    if (!bearer || !admin) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    try {
+      const decoded = await admin.auth.verifyIdToken(bearer, true);
+      signerUid = decoded.uid;
+    } catch {
+      return NextResponse.json({ error: auth.error }, { status: 401 });
+    }
+  } else {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const rl = checkRateLimit({
+    key: `cloudinary:sign:${signerUid}`,
+    limit: 35,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec);
   }
 
   if (!isAllowedImageMime(body.mimeType)) {
@@ -76,32 +114,9 @@ export async function POST(request: Request) {
     );
   }
 
-  // Restrict property image uploads to verified owners, active/pending offices (logos/covers), or super_admin
-  const { role, accountStatus } = auth.user.profile;
-  if (
-    body.purpose === "property" &&
-    !["owner", "office", "super_admin"].includes(role)
-  ) {
-    return NextResponse.json(
-      { error: "رفع صور العقارات مخصص لأصحاب العقارات والمكاتب والإدارة." },
-      { status: 403 }
-    );
-  }
-
-  if (
-    body.purpose === "property" &&
-    role === "office" &&
-    accountStatus !== "active"
-  ) {
-    return NextResponse.json(
-      { error: "يجب تفعيل حساب المكتب العقاري من الإدارة قبل رفع صور العقارات." },
-      { status: 403 }
-    );
-  }
-
   try {
     const signed = createSignedCloudinaryUpload({
-      uid: auth.user.uid,
+      uid: signerUid,
       purpose: body.purpose,
     });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -11,7 +11,6 @@ import {
   User,
   UserPlus,
 } from "lucide-react";
-import { KARBALA_DISTRICTS } from "@/lib/constants/karbala";
 import {
   getDashboardPathForRole,
   isRegisterableRole,
@@ -22,9 +21,14 @@ import { cn } from "@/lib/utils";
 import type { UserRole } from "@/types/domain";
 import { useAuth } from "@/components/providers/auth-provider";
 import { MulkLogo } from "@/components/brand/mulk-logo";
+import {
+  createInitialOfficeFormValues,
+  OfficeDetailsFields,
+  type OfficeFormValues,
+} from "@/components/auth/office-details-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 
 type RegisterRole = Exclude<UserRole, "super_admin">;
 
@@ -44,6 +48,9 @@ function RegisterFormContent() {
 
   const {
     firebaseReady,
+    loading,
+    profile,
+    needsOnboarding,
     registerWithEmail,
     loginWithGoogle,
     error,
@@ -55,17 +62,19 @@ function RegisterFormContent() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
-
-  // Office fields (only when role === "office")
-  const [officeName, setOfficeName] = useState("");
-  const [licenseNumber, setLicenseNumber] = useState("");
-  const [officeDistrict, setOfficeDistrict] = useState<string>(
-    KARBALA_DISTRICTS[0]
+  const [officeForm, setOfficeForm] = useState<OfficeFormValues>(
+    createInitialOfficeFormValues
   );
-  const [officeAddress, setOfficeAddress] = useState("");
-  const [officeBio, setOfficeBio] = useState("");
-
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (loading) return;
+    if (needsOnboarding) {
+      router.replace(`/auth/complete-profile?role=${role}`);
+    } else if (profile) {
+      router.replace(getDashboardPathForRole(profile.role));
+    }
+  }, [loading, profile, needsOnboarding, role, router]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -73,27 +82,36 @@ function RegisterFormContent() {
     setSubmitting(true);
 
     try {
-      const profile = await registerWithEmail({
+      const created = await registerWithEmail({
         email,
         password,
         displayName,
-        phone,
+        phone: role === "office" ? officeForm.phone || phone : phone,
         role,
         officeDetails:
           role === "office"
             ? {
-                name: officeName,
-                licenseNumber,
-                district: officeDistrict,
-                address: officeAddress,
-                phone,
-                whatsapp: phone,
-                bio: officeBio,
+                name: officeForm.name,
+                responsibleName: officeForm.responsibleName || displayName,
+                licenseNumber: officeForm.licenseNumber,
+                governorate: officeForm.governorate,
+                district: officeForm.district,
+                address: officeForm.address,
+                phone: officeForm.phone || phone,
+                whatsapp: officeForm.whatsapp || officeForm.phone || phone,
+                bio: officeForm.bio,
+                logoUrl: officeForm.logoUrl,
+                coverUrl: officeForm.coverUrl,
+                lat: officeForm.lat,
+                lng: officeForm.lng,
+                establishedYear: officeForm.establishedYear
+                  ? Number(officeForm.establishedYear)
+                  : null,
               }
             : undefined,
       });
 
-      router.push(getDashboardPathForRole(profile.role));
+      router.push(getDashboardPathForRole(created.role));
     } catch {
       // Error surfaced via AuthContext
     } finally {
@@ -103,26 +121,50 @@ function RegisterFormContent() {
 
   async function handleGoogleSignup() {
     clearError();
-    if (role === "office" && officeName.trim().length < 2) {
-      return;
-    }
     setSubmitting(true);
     try {
-      const profile = await loginWithGoogle(
-        role,
-        role === "office"
+      // For Google sign-up: authenticate first, and pass full office details ONLY if already filled;
+      // otherwise seamlessly route to /auth/complete-profile?role=...
+      const officeReady =
+        role === "office" &&
+        officeForm.name.trim().length >= 2 &&
+        (officeForm.phone || phone).trim().length >= 7;
+
+      const result = await loginWithGoogle(
+        role === "customer"
+          ? undefined
+          : role === "owner" && phone.trim().length >= 7
+            ? "owner"
+            : officeReady
+              ? "office"
+              : undefined,
+        officeReady
           ? {
-              name: officeName,
-              licenseNumber,
-              district: officeDistrict,
-              address: officeAddress,
-              phone,
-              whatsapp: phone,
-              bio: officeBio,
+              name: officeForm.name,
+              responsibleName: officeForm.responsibleName || displayName,
+              licenseNumber: officeForm.licenseNumber,
+              governorate: officeForm.governorate,
+              district: officeForm.district,
+              address: officeForm.address,
+              phone: officeForm.phone || phone,
+              whatsapp: officeForm.whatsapp || officeForm.phone || phone,
+              bio: officeForm.bio,
+              logoUrl: officeForm.logoUrl,
+              coverUrl: officeForm.coverUrl,
+              lat: officeForm.lat,
+              lng: officeForm.lng,
+              establishedYear: officeForm.establishedYear
+                ? Number(officeForm.establishedYear)
+                : null,
             }
           : undefined
       );
-      router.push(getDashboardPathForRole(profile.role));
+
+      if (result.needsOnboarding || !result.profile) {
+        router.push(`/auth/complete-profile?role=${role}`);
+      } else {
+        router.push(getDashboardPathForRole(result.profile.role));
+      }
     } catch {
       // Error surfaced via AuthContext
     } finally {
@@ -147,7 +189,7 @@ function RegisterFormContent() {
           </div>
         ) : null}
 
-        {/* Account Role Selector */}
+        {/* Account Role Selector (NEVER includes super_admin) */}
         <div className="space-y-2.5">
           <label className="block text-xs font-semibold text-ink-secondary">
             نوع الحساب
@@ -192,7 +234,7 @@ function RegisterFormContent() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                الاسم الكامل
+                الاسم الكامل *
               </label>
               <Input
                 type="text"
@@ -203,22 +245,27 @@ function RegisterFormContent() {
               />
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                رقم الهاتف (معلومة اتصال فقط — بدون OTP)
-              </label>
-              <Input
-                type="tel"
-                dir="ltr"
-                placeholder="077XXXXXXXX"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-            </div>
+            {role !== "office" ? (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                  {role === "owner"
+                    ? "رقم الهاتف *"
+                    : "رقم الهاتف (معلومة اتصال — بدون OTP)"}
+                </label>
+                <Input
+                  type="tel"
+                  required={role === "owner"}
+                  dir="ltr"
+                  placeholder="077XXXXXXXX"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+            ) : null}
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                البريد الإلكتروني
+                البريد الإلكتروني *
               </label>
               <Input
                 type="email"
@@ -232,7 +279,7 @@ function RegisterFormContent() {
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                كلمة المرور
+                كلمة المرور *
               </label>
               <Input
                 type="password"
@@ -247,84 +294,11 @@ function RegisterFormContent() {
           </div>
 
           {role === "office" ? (
-            <div className="space-y-4 rounded-2xl border border-gold/25 bg-gold-soft/30 p-4">
-              <div className="space-y-1">
-                <h2 className="text-sm font-bold text-ink">
-                  بيانات المكتب العقاري (حساب واحد لكل مكتب)
-                </h2>
-                <p className="text-xs text-ink-secondary">
-                  يخضع تفعيل المكتب العقاري لموافقة المدير العام قبل ظهوره في
-                  الدليل العام أو نشر العقارات.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                    اسم المكتب العقاري *
-                  </label>
-                  <Input
-                    type="text"
-                    required
-                    placeholder="مثال: مكتب أعيان كربلاء للعقارات"
-                    value={officeName}
-                    onChange={(e) => setOfficeName(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                    رقم الإجازة العقارية (إن وجد)
-                  </label>
-                  <Input
-                    type="text"
-                    dir="ltr"
-                    placeholder="KRB-XXXX"
-                    value={licenseNumber}
-                    onChange={(e) => setLicenseNumber(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                    المنطقة في كربلاء
-                  </label>
-                  <Select
-                    value={officeDistrict}
-                    onChange={(e) => setOfficeDistrict(e.target.value)}
-                  >
-                    {KARBALA_DISTRICTS.map((dist) => (
-                      <option key={dist} value={dist}>
-                        {dist}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                    العنوان التفصيلي
-                  </label>
-                  <Input
-                    type="text"
-                    placeholder="الشارع الرئيسي / قرب..."
-                    value={officeAddress}
-                    onChange={(e) => setOfficeAddress(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-secondary">
-                  نبذة مختصرة عن المكتب
-                </label>
-                <Textarea
-                  placeholder="خبرة المكتب ومجالات العمل في كربلاء المقدسة..."
-                  value={officeBio}
-                  onChange={(e) => setOfficeBio(e.target.value)}
-                />
-              </div>
-            </div>
+            <OfficeDetailsFields
+              value={officeForm}
+              onChange={setOfficeForm}
+              allowMediaUpload={false}
+            />
           ) : null}
 
           {error ? (
@@ -351,14 +325,10 @@ function RegisterFormContent() {
             <Button
               type="button"
               variant="secondary"
-              disabled={
-                submitting ||
-                !firebaseReady ||
-                (role === "office" && officeName.trim().length < 2)
-              }
+              disabled={submitting || !firebaseReady}
               onClick={handleGoogleSignup}
             >
-              <span>التسجيل السريع عبر Google</span>
+              <span>المتابعة بحساب Google</span>
             </Button>
           </div>
         </form>

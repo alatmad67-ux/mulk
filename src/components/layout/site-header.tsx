@@ -16,7 +16,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const { profile, loading } = useAuth();
+  const { profile, needsOnboarding, loading } = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -65,9 +65,9 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line ios-glass">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 lg:px-8">
         <Link href="/" className="shrink-0 focus:outline-none">
-          <MulkLogo size="md" showTagline />
+          <MulkLogo size="sm" showTagline />
         </Link>
 
         <nav
@@ -141,10 +141,17 @@ export function SiteHeader() {
                 <UserCircle2 className="h-5 w-5" />
               </Link>
             </div>
+          ) : needsOnboarding ? (
+            <Link
+              href="/auth/complete-profile"
+              className="inline-flex h-9 sm:h-10 items-center gap-1.5 rounded-2xl bg-gold px-3.5 text-xs sm:text-sm font-bold text-[#070E19] hover:opacity-95 transition-all"
+            >
+              <span>إكمال التسجيل</span>
+            </Link>
           ) : (
             <Link
               href="/auth/login"
-              className="inline-flex h-10 items-center gap-2 rounded-2xl bg-navy px-4 text-sm font-semibold text-white hover:bg-navy-elevated transition-all dark:bg-gold dark:text-[#070E19]"
+              className="inline-flex h-9 sm:h-10 items-center gap-2 rounded-2xl bg-navy px-3.5 sm:px-4 text-xs sm:text-sm font-semibold text-white hover:bg-navy-elevated transition-all dark:bg-gold dark:text-[#070E19]"
             >
               <LogIn className="h-4 w-4" />
               <span>دخول</span>

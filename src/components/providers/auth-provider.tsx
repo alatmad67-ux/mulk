@@ -19,22 +19,38 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { isFirebaseClientConfigured } from "@/lib/env";
+import { getToken } from "firebase/messaging";
+import { isFcmClientConfigured, isFirebaseClientConfigured, publicEnv } from "@/lib/env";
 import { toSafeArabicError } from "@/lib/errors";
 import {
   createGoogleAuthProvider,
   getFirebaseAuth,
+  getFirebaseMessagingClient,
 } from "@/lib/firebase/client";
 import type { UserProfile, UserRole } from "@/types/domain";
 
 export interface OfficeRegistrationInput {
   name: string;
+  responsibleName?: string;
   licenseNumber?: string;
+  governorate?: string;
   district: string;
   address?: string;
   phone?: string;
   whatsapp?: string;
   bio?: string;
+  logoUrl?: string | null;
+  coverUrl?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  establishedYear?: number | null;
+}
+
+export interface OnboardingPrefill {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL: string | null;
 }
 
 export interface RegisterWithEmailInput {
@@ -46,19 +62,34 @@ export interface RegisterWithEmailInput {
   officeDetails?: OfficeRegistrationInput;
 }
 
+export interface CompleteOnboardingInput {
+  role: Exclude<UserRole, "super_admin">;
+  displayName: string;
+  phone: string;
+  officeDetails?: OfficeRegistrationInput;
+}
+
+export interface GoogleLoginResult {
+  profile: UserProfile | null;
+  needsOnboarding: boolean;
+}
+
 interface AuthContextValue {
   firebaseReady: boolean;
   loading: boolean;
   firebaseUser: User | null;
   profile: UserProfile | null;
+  needsOnboarding: boolean;
+  onboardingPrefill: OnboardingPrefill | null;
   error: string | null;
   clearError: () => void;
-  loginWithEmail: (email: string, password: string) => Promise<UserProfile>;
+  loginWithEmail: (email: string, password: string) => Promise<GoogleLoginResult>;
   registerWithEmail: (input: RegisterWithEmailInput) => Promise<UserProfile>;
   loginWithGoogle: (
     requestedRole?: Exclude<UserRole, "super_admin">,
     officeDetails?: OfficeRegistrationInput
-  ) => Promise<UserProfile>;
+  ) => Promise<GoogleLoginResult>;
+  completeOnboarding: (input: CompleteOnboardingInput) => Promise<UserProfile>;
   requestPasswordReset: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshProfile: () => Promise<UserProfile | null>;
@@ -74,30 +105,33 @@ function translateFirebaseError(err: unknown): string {
   );
 }
 
+interface SessionSyncResponse {
+  ok?: boolean;
+  needsOnboarding?: boolean;
+  profile?: UserProfile | null;
+  prefill?: OnboardingPrefill;
+  error?: string;
+}
+
 async function syncServerSession(params: {
   idToken: string;
   requestedRole?: Exclude<UserRole, "super_admin">;
   displayName?: string;
   phone?: string;
   officeDetails?: OfficeRegistrationInput;
-}): Promise<UserProfile> {
+}): Promise<SessionSyncResponse> {
   const response = await fetch("/api/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
   });
 
-  const data = (await response.json()) as {
-    ok?: boolean;
-    profile?: UserProfile;
-    error?: string;
-  };
-
-  if (!response.ok || !data.profile) {
+  const data = (await response.json()) as SessionSyncResponse;
+  if (!response.ok) {
     throw new Error(data.error || "تعذر مزامنة الجلسة مع الخادم.");
   }
 
-  return data.profile;
+  return data;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -105,9 +139,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [needsOnboarding, setNeedsOnboarding] = useState<boolean>(false);
+  const [onboardingPrefill, setOnboardingPrefill] =
+    useState<OnboardingPrefill | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const clearError = useCallback(() => setError(null), []);
+
+  const applySyncResult = useCallback(
+    (res: SessionSyncResponse, currentUser: User | null): UserProfile | null => {
+      if (res.needsOnboarding) {
+        setProfile(null);
+        setNeedsOnboarding(true);
+        setOnboardingPrefill(
+          res.prefill ??
+            (currentUser
+              ? {
+                  uid: currentUser.uid,
+                  email: currentUser.email ?? "",
+                  displayName: currentUser.displayName ?? "",
+                  photoURL: currentUser.photoURL ?? null,
+                }
+              : null)
+        );
+        return null;
+      }
+
+      const nextProfile = res.profile ?? null;
+      setProfile(nextProfile);
+      setNeedsOnboarding(false);
+      setOnboardingPrefill(null);
+      return nextProfile;
+    },
+    []
+  );
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
     try {
@@ -117,8 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const idToken = await auth.currentUser.getIdToken(true);
         const synced = await syncServerSession({ idToken });
         setFirebaseUser(auth.currentUser);
-        setProfile(synced);
-        return synced;
+        return applySyncResult(synced, auth.currentUser);
       }
 
       const res = await fetch("/api/auth/me", { cache: "no-store" });
@@ -127,11 +191,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile: UserProfile | null;
       };
       setProfile(data.profile ?? null);
+      setNeedsOnboarding(false);
       return data.profile ?? null;
     } catch {
       return null;
     }
-  }, []);
+  }, [applySyncResult]);
 
   useEffect(() => {
     let active = true;
@@ -145,6 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         if (active) {
           setProfile(data.profile ?? null);
+          setNeedsOnboarding(false);
           setLoading(false);
         }
       } catch {
@@ -173,6 +239,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!user) {
         setProfile(null);
+        setNeedsOnboarding(false);
+        setOnboardingPrefill(null);
         setLoading(false);
         return;
       }
@@ -186,6 +254,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (data.authenticated && data.profile?.uid === user.uid) {
           if (active) {
             setProfile(data.profile);
+            setNeedsOnboarding(false);
+            setOnboardingPrefill(null);
             setLoading(false);
           }
           return;
@@ -194,10 +264,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const idToken = await user.getIdToken();
         const synced = await syncServerSession({ idToken });
         if (active) {
-          setProfile(synced);
+          applySyncResult(synced, user);
         }
       } catch {
-        // Keep firebaseUser while surfacing server config errors only on explicit action
+        // Keep firebaseUser while surfacing errors on explicit actions
       } finally {
         if (active) setLoading(false);
       }
@@ -207,15 +277,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [firebaseReady]);
+  }, [firebaseReady, applySyncResult]);
 
   const loginWithEmail = useCallback(
-    async (email: string, password: string): Promise<UserProfile> => {
+    async (email: string, password: string): Promise<GoogleLoginResult> => {
       setError(null);
       const auth = getFirebaseAuth();
       if (!auth) {
-        const msg =
-          "خدمة تسجيل الدخول غير مهيأة بعد؛ يرجى إضافة مفاتيح Firebase في البيئة.";
+        const msg = "خدمة تسجيل الدخول غير متاحة مؤقتاً.";
         setError(msg);
         throw new Error(msg);
       }
@@ -229,15 +298,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const idToken = await credential.user.getIdToken(true);
         const synced = await syncServerSession({ idToken });
         setFirebaseUser(credential.user);
-        setProfile(synced);
-        return synced;
+        const nextProfile = applySyncResult(synced, credential.user);
+        return {
+          profile: nextProfile,
+          needsOnboarding: Boolean(synced.needsOnboarding),
+        };
       } catch (err) {
         const msg = translateFirebaseError(err);
         setError(msg);
         throw new Error(msg);
       }
     },
-    []
+    [applySyncResult]
   );
 
   const registerWithEmail = useCallback(
@@ -245,8 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(null);
       const auth = getFirebaseAuth();
       if (!auth) {
-        const msg =
-          "خدمة إنشاء الحساب غير مهيأة بعد؛ يرجى إضافة مفاتيح Firebase في البيئة.";
+        const msg = "خدمة إنشاء الحساب غير متاحة مؤقتاً.";
         setError(msg);
         throw new Error(msg);
       }
@@ -262,7 +333,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           displayName: input.displayName.trim(),
         });
 
-        await sendEmailVerification(credential.user);
+        try {
+          await sendEmailVerification(credential.user);
+        } catch {
+          // Non-fatal verification email throttle
+        }
 
         const idToken = await credential.user.getIdToken(true);
         const synced = await syncServerSession({
@@ -274,27 +349,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
 
         setFirebaseUser(credential.user);
-        setProfile(synced);
-        return synced;
+        const nextProfile = applySyncResult(synced, credential.user);
+        if (!nextProfile) {
+          throw new Error("يرجى استكمال اختيار نوع الحساب وبيانات الملف الشخصي.");
+        }
+        return nextProfile;
       } catch (err) {
         const msg = translateFirebaseError(err);
         setError(msg);
         throw new Error(msg);
       }
     },
-    []
+    [applySyncResult]
   );
 
   const loginWithGoogle = useCallback(
     async (
       requestedRole?: Exclude<UserRole, "super_admin">,
       officeDetails?: OfficeRegistrationInput
-    ): Promise<UserProfile> => {
+    ): Promise<GoogleLoginResult> => {
       setError(null);
       const auth = getFirebaseAuth();
       if (!auth) {
-        const msg =
-          "تسجيل الدخول عبر Google غير مهيأ بعد؛ يرجى إضافة مفاتيح Firebase في البيئة.";
+        const msg = "خدمة تسجيل الدخول غير متاحة مؤقتاً.";
         setError(msg);
         throw new Error(msg);
       }
@@ -307,25 +384,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           idToken,
           requestedRole,
           displayName: credential.user.displayName ?? undefined,
+          phone: officeDetails?.phone,
           officeDetails,
         });
         setFirebaseUser(credential.user);
-        setProfile(synced);
-        return synced;
+        const nextProfile = applySyncResult(synced, credential.user);
+        return {
+          profile: nextProfile,
+          needsOnboarding: Boolean(synced.needsOnboarding),
+        };
       } catch (err) {
         const msg = translateFirebaseError(err);
         setError(msg);
         throw new Error(msg);
       }
     },
-    []
+    [applySyncResult]
+  );
+
+  const completeOnboarding = useCallback(
+    async (input: CompleteOnboardingInput): Promise<UserProfile> => {
+      setError(null);
+      const auth = getFirebaseAuth();
+      if (!auth?.currentUser) {
+        const msg = "يرجى تسجيل الدخول أولاً لإكمال إعداد الحساب.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      try {
+        if (input.displayName.trim()) {
+          try {
+            await updateProfile(auth.currentUser, {
+              displayName: input.displayName.trim(),
+            });
+          } catch {
+            // Non-fatal Firebase profile display name update
+          }
+        }
+
+        const idToken = await auth.currentUser.getIdToken(true);
+        const synced = await syncServerSession({
+          idToken,
+          requestedRole: input.role,
+          displayName: input.displayName.trim(),
+          phone: input.phone.trim(),
+          officeDetails: input.officeDetails,
+        });
+
+        const nextProfile = applySyncResult(synced, auth.currentUser);
+        if (!nextProfile) {
+          throw new Error("تعذر حفظ بيانات الحساب، يرجى التحقق من الحقول المطلوبة.");
+        }
+        return nextProfile;
+      } catch (err) {
+        const msg = translateFirebaseError(err);
+        setError(msg);
+        throw new Error(msg);
+      }
+    },
+    [applySyncResult]
   );
 
   const requestPasswordReset = useCallback(async (email: string) => {
     setError(null);
     const auth = getFirebaseAuth();
     if (!auth) {
-      const msg = "خدمة استعادة كلمة المرور غير مهيأة بعد.";
+      const msg = "خدمة استعادة كلمة المرور غير متاحة مؤقتاً.";
       setError(msg);
       throw new Error(msg);
     }
@@ -360,6 +485,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     const auth = getFirebaseAuth();
     try {
+      // Detach current browser FCM token safely on logout without disabling push globally
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted" &&
+        isFcmClientConfigured()
+      ) {
+        try {
+          const messaging = await getFirebaseMessagingClient();
+          if (messaging) {
+            const registration = await navigator.serviceWorker.getRegistration("/");
+            const token = await getToken(messaging, {
+              vapidKey: publicEnv.firebaseVapidKey,
+              serviceWorkerRegistration: registration,
+            });
+            if (token) {
+              await fetch("/api/notifications/fcm-token", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ token, tokenOnly: true }),
+              });
+            }
+          }
+        } catch {
+          // Non-fatal FCM cleanup
+        }
+      }
+
       await fetch("/api/auth/session", { method: "DELETE" });
     } finally {
       if (auth) {
@@ -367,6 +520,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setFirebaseUser(null);
       setProfile(null);
+      setNeedsOnboarding(false);
+      setOnboardingPrefill(null);
     }
   }, []);
 
@@ -377,11 +532,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         firebaseUser,
         profile,
+        needsOnboarding,
+        onboardingPrefill,
         error,
         clearError,
         loginWithEmail,
         registerWithEmail,
         loginWithGoogle,
+        completeOnboarding,
         requestPasswordReset,
         resendVerificationEmail,
         refreshProfile,

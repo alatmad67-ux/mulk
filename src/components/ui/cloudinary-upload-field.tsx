@@ -15,6 +15,7 @@ import {
   type UploadPurpose,
 } from "@/lib/cloudinary/shared";
 import { toSafeArabicError } from "@/lib/errors";
+import { getFirebaseAuth } from "@/lib/firebase/client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -94,13 +95,60 @@ export function CloudinaryUploadField({
     }
 
     try {
+      let uploadFile: File = file;
+      // Client-side optimization for large mobile camera images (> 1.2 MB)
+      if (
+        typeof document !== "undefined" &&
+        file.size > 1_200_000 &&
+        ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      ) {
+        try {
+          const bitmap = await createImageBitmap(file);
+          const maxDim = 1920;
+          const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+          const targetW = Math.max(1, Math.round(bitmap.width * scale));
+          const targetH = Math.max(1, Math.round(bitmap.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+            const targetMime =
+              file.type === "image/png" ? "image/webp" : file.type;
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, targetMime, 0.85)
+            );
+            if (blob && blob.size > 0 && blob.size < file.size) {
+              uploadFile = new File([blob], file.name, { type: blob.type });
+            }
+          }
+          bitmap.close?.();
+        } catch {
+          // Keep original file if browser canvas compression fails
+        }
+      }
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const fbUser = getFirebaseAuth()?.currentUser;
+      if (fbUser) {
+        try {
+          const idToken = await fbUser.getIdToken();
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          // Cookie session still works when already signed in
+        }
+      }
+
       const signRes = await fetch("/api/cloudinary/sign", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           purpose,
-          mimeType: file.type,
-          fileSizeBytes: file.size,
+          mimeType: uploadFile.type,
+          fileSizeBytes: uploadFile.size,
         }),
       });
 
@@ -121,7 +169,7 @@ export function CloudinaryUploadField({
       }
 
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", uploadFile);
       formData.append("api_key", signData.apiKey!);
       formData.append("timestamp", String(signData.timestamp));
       formData.append("signature", signData.signature);

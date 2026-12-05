@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { DEFAULT_PLATFORM_SETTINGS } from "@/lib/constants/packages";
+import { getEffectivePropertyCode } from "@/lib/utils";
 import type {
   PlatformSettings,
   PropertyImageRecord,
@@ -18,6 +19,7 @@ export interface PublicQueryResult<T> {
 }
 
 export interface PropertyFilterParams {
+  q?: string;
   purpose?: PropertyPurpose;
   propertyType?: PropertyType;
   district?: string;
@@ -122,6 +124,19 @@ export async function fetchApprovedProperties(
     if (typeof filters.bedrooms === "number") {
       items = items.filter((item) => (item.bedrooms ?? 0) >= filters.bedrooms!);
     }
+    if (filters.q && filters.q.trim()) {
+      const needle = filters.q.trim().toLowerCase().replace(/^#/, "");
+      items = items.filter((item) => {
+        const code = getEffectivePropertyCode(item).toLowerCase();
+        return (
+          code.includes(needle) ||
+          item.title.toLowerCase().includes(needle) ||
+          item.district.toLowerCase().includes(needle) ||
+          (item.addressDetails ?? "").toLowerCase().includes(needle) ||
+          (item.officeName ?? "").toLowerCase().includes(needle)
+        );
+      });
+    }
 
     const sort = filters.sort ?? "newest";
     items.sort((a, b) => {
@@ -139,6 +154,19 @@ export async function fetchApprovedProperties(
       error: "تعذر تحميل العقارات من Firestore حالياً.",
     };
   }
+}
+
+export async function fetchActivePromoBanners() {
+  const settings = await fetchPlatformSettings();
+  const now = Date.now();
+  return (settings.data.promoBanners ?? []).filter((banner) => {
+    if (!banner.isActive) return false;
+    if (banner.expiresAt) {
+      const exp = Date.parse(banner.expiresAt);
+      if (Number.isFinite(exp) && exp < now) return false;
+    }
+    return true;
+  });
 }
 
 export async function fetchHomeShowcaseProperties(): Promise<
@@ -170,10 +198,26 @@ export async function fetchHomeShowcaseProperties(): Promise<
   };
 }
 
+async function resolveActiveOfficeSlug(
+  db: FirebaseFirestore.Firestore,
+  officeId: string | null | undefined
+): Promise<string | null> {
+  if (!officeId) return null;
+  try {
+    const snap = await db.collection(COLLECTIONS.OFFICES).doc(officeId).get();
+    if (!snap.exists) return null;
+    const data = snap.data() as RealEstateOffice;
+    return data.status === "active" ? data.slug : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchApprovedPropertyById(id: string): Promise<
   PublicQueryResult<{
     property: PropertyListing | null;
     images: PropertyImageRecord[];
+    officeSlug: string | null;
   }>
 > {
   await connection();
@@ -181,7 +225,7 @@ export async function fetchApprovedPropertyById(id: string): Promise<
   if (!admin) {
     return {
       configured: false,
-      data: { property: null, images: [] },
+      data: { property: null, images: [], officeSlug: null },
       error: null,
     };
   }
@@ -194,7 +238,7 @@ export async function fetchApprovedPropertyById(id: string): Promise<
     if (!docSnap.exists) {
       return {
         configured: true,
-        data: { property: null, images: [] },
+        data: { property: null, images: [], officeSlug: null },
         error: null,
       };
     }
@@ -208,36 +252,150 @@ export async function fetchApprovedPropertyById(id: string): Promise<
     ) {
       return {
         configured: true,
-        data: { property: null, images: [] },
+        data: { property: null, images: [], officeSlug: null },
         error: null,
       };
     }
 
-    let images: PropertyImageRecord[] = [];
-    try {
-      const imagesSnap = await admin.db
+    const [imagesResult, officeSlug] = await Promise.all([
+      admin.db
         .collection(COLLECTIONS.PROPERTY_IMAGES)
         .where("propertyId", "==", id)
-        .get();
-
-      images = imagesSnap.docs
-        .map(
-          (imgDoc) => ({ id: imgDoc.id, ...imgDoc.data() }) as PropertyImageRecord
+        .get()
+        .then((imagesSnap) =>
+          imagesSnap.docs
+            .map(
+              (imgDoc) =>
+                ({ id: imgDoc.id, ...imgDoc.data() }) as PropertyImageRecord
+            )
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         )
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    } catch {
-      images = [];
-    }
+        .catch(() => [] as PropertyImageRecord[]),
+      resolveActiveOfficeSlug(admin.db, property.officeId),
+    ]);
 
     return {
       configured: true,
-      data: { property, images },
+      data: { property, images: imagesResult, officeSlug },
       error: null,
     };
   } catch {
     return {
       configured: true,
-      data: { property: null, images: [] },
+      data: { property: null, images: [], officeSlug: null },
+      error: "تعذر جلب تفاصيل العقار.",
+    };
+  }
+}
+
+export async function fetchApprovedPropertyByCodeOrId(codeOrId: string): Promise<
+  PublicQueryResult<{
+    property: PropertyListing | null;
+    images: PropertyImageRecord[];
+    officeSlug: string | null;
+  }>
+> {
+  await connection();
+  const admin = getAdminServices();
+  if (!admin) {
+    return {
+      configured: false,
+      data: { property: null, images: [], officeSlug: null },
+      error: null,
+    };
+  }
+
+  const trimmed = decodeURIComponent(codeOrId).trim();
+  const normalizedUpper = trimmed.toUpperCase();
+
+  try {
+    // 1. Exact propertyCode match
+    const byCodeSnap = await admin.db
+      .collection(COLLECTIONS.PROPERTIES)
+      .where("propertyCode", "==", normalizedUpper)
+      .where("moderationStatus", "==", "approved")
+      .limit(1)
+      .get();
+
+    let matchedDoc: FirebaseFirestore.DocumentSnapshot | null =
+      byCodeSnap.docs[0] ?? null;
+
+    // 2. Fallback: exact document ID match
+    if (!matchedDoc) {
+      const byIdSnap = await admin.db
+        .collection(COLLECTIONS.PROPERTIES)
+        .doc(trimmed)
+        .get();
+      if (byIdSnap.exists) {
+        matchedDoc = byIdSnap;
+      }
+    }
+
+    // 3. Fallback for legacy docs without stored propertyCode (deterministic MLK-XXXXXX prefix)
+    if (!matchedDoc && normalizedUpper.startsWith("MLK-")) {
+      const approvedSnap = await admin.db
+        .collection(COLLECTIONS.PROPERTIES)
+        .where("moderationStatus", "==", "approved")
+        .limit(100)
+        .get();
+      matchedDoc =
+        approvedSnap.docs.find(
+          (d) =>
+            getEffectivePropertyCode({
+              id: d.id,
+              propertyCode: (d.data() as PropertyListing).propertyCode,
+            }) === normalizedUpper
+        ) ?? null;
+    }
+
+    if (!matchedDoc || !matchedDoc.exists) {
+      return {
+        configured: true,
+        data: { property: null, images: [], officeSlug: null },
+        error: null,
+      };
+    }
+
+    const property = { id: matchedDoc.id, ...matchedDoc.data() } as PropertyListing;
+    if (
+      property.moderationStatus !== "approved" ||
+      !["available", "reserved", "sold", "rented"].includes(
+        property.availabilityStatus
+      )
+    ) {
+      return {
+        configured: true,
+        data: { property: null, images: [], officeSlug: null },
+        error: null,
+      };
+    }
+
+    const [imagesResult, officeSlug] = await Promise.all([
+      admin.db
+        .collection(COLLECTIONS.PROPERTY_IMAGES)
+        .where("propertyId", "==", property.id)
+        .get()
+        .then((snap) =>
+          snap.docs
+            .map(
+              (imgDoc) =>
+                ({ id: imgDoc.id, ...imgDoc.data() }) as PropertyImageRecord
+            )
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        )
+        .catch(() => [] as PropertyImageRecord[]),
+      resolveActiveOfficeSlug(admin.db, property.officeId),
+    ]);
+
+    return {
+      configured: true,
+      data: { property, images: imagesResult, officeSlug },
+      error: null,
+    };
+  } catch {
+    return {
+      configured: true,
+      data: { property: null, images: [], officeSlug: null },
       error: "تعذر جلب تفاصيل العقار.",
     };
   }
@@ -316,6 +474,7 @@ export async function fetchActiveOfficeBySlug(slug: string): Promise<
   PublicQueryResult<{
     office: RealEstateOffice | null;
     listings: PropertyListing[];
+    redirectedFromOldSlug: boolean;
   }>
 > {
   await connection();
@@ -323,23 +482,36 @@ export async function fetchActiveOfficeBySlug(slug: string): Promise<
   if (!admin) {
     return {
       configured: false,
-      data: { office: null, listings: [] },
+      data: { office: null, listings: [], redirectedFromOldSlug: false },
       error: null,
     };
   }
 
   try {
-    const officeSnap = await admin.db
+    let officeSnap = await admin.db
       .collection(COLLECTIONS.OFFICES)
       .where("slug", "==", slug)
       .where("status", "==", "active")
       .limit(1)
       .get();
 
+    let redirectedFromOldSlug = false;
+    if (officeSnap.empty) {
+      officeSnap = await admin.db
+        .collection(COLLECTIONS.OFFICES)
+        .where("previousSlugs", "array-contains", slug)
+        .where("status", "==", "active")
+        .limit(1)
+        .get();
+      if (!officeSnap.empty) {
+        redirectedFromOldSlug = true;
+      }
+    }
+
     if (officeSnap.empty) {
       return {
         configured: true,
-        data: { office: null, listings: [] },
+        data: { office: null, listings: [], redirectedFromOldSlug: false },
         error: null,
       };
     }
@@ -355,19 +527,23 @@ export async function fetchActiveOfficeBySlug(slug: string): Promise<
       .limit(24)
       .get();
 
-    const listings = listingsSnap.docs.map(
-      (doc) => ({ id: doc.id, ...doc.data() }) as PropertyListing
-    );
+    const listings = listingsSnap.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }) as PropertyListing)
+      .filter((item) =>
+        ["available", "reserved", "sold", "rented"].includes(
+          item.availabilityStatus
+        )
+      );
 
     return {
       configured: true,
-      data: { office, listings },
+      data: { office, listings, redirectedFromOldSlug },
       error: null,
     };
   } catch {
     return {
       configured: true,
-      data: { office: null, listings: [] },
+      data: { office: null, listings: [], redirectedFromOldSlug: false },
       error: "تعذر تحميل ملف المكتب العقاري.",
     };
   }

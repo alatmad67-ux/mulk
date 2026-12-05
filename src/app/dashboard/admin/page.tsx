@@ -446,13 +446,51 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
                           className="rounded-2xl border border-line p-4 space-y-2.5"
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <div>
+                            <div className="space-y-1">
                               <h3 className="text-sm font-bold text-ink">
                                 {office.name}
                               </h3>
                               <p className="text-xs text-ink-secondary">
                                 {office.district} · {office.phone}
+                                {office.responsibleName ? ` · المسؤول: ${office.responsibleName}` : ""}
                               </p>
+                              {office.address ? (
+                                <p className="text-[11px] text-ink-muted">{office.address}</p>
+                              ) : null}
+                              {office.licenseNumber ? (
+                                <p className="text-[11px] text-ink-muted" dir="ltr">
+                                  License: {office.licenseNumber}
+                                </p>
+                              ) : null}
+                              {office.bio ? (
+                                <p className="text-xs text-ink-secondary line-clamp-2">
+                                  {office.bio}
+                                </p>
+                              ) : null}
+                              {(office.logoUrl || office.coverUrl) ? (
+                                <div className="flex items-center gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
+                                  {office.logoUrl ? (
+                                    <a
+                                      href={office.logoUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="underline"
+                                    >
+                                      معاينة الشعار
+                                    </a>
+                                  ) : null}
+                                  {office.coverUrl ? (
+                                    <a
+                                      href={office.coverUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="underline"
+                                    >
+                                      معاينة الغلاف
+                                    </a>
+                                  ) : null}
+                                </div>
+                              ) : null}
                             </div>
                             <OfficeStatusPill status={office.status} />
                           </div>
@@ -467,7 +505,7 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
                                   `/api/admin/offices/${office.id}/status`,
                                   "PATCH",
                                   { status: "active" },
-                                  "تم اعتماد المكتب العقاري."
+                                  "تم اعتماد المكتب العقاري وتفعيل صلاحياته."
                                 )
                               }
                             >
@@ -478,15 +516,19 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
                               size="sm"
                               variant="danger"
                               disabled={actionBusy === office.id}
-                              onClick={() =>
+                              onClick={() => {
+                                const reason = window.prompt(
+                                  "أدخل سبب رفض طلب المكتب (سيظهر لصاحب المكتب):"
+                                );
+                                if (!reason || !reason.trim()) return;
                                 void runAction(
                                   office.id,
                                   `/api/admin/offices/${office.id}/status`,
                                   "PATCH",
-                                  { status: "rejected" },
-                                  "تم رفض طلب المكتب."
-                                )
-                              }
+                                  { status: "rejected", rejectionReason: reason.trim() },
+                                  "تم رفض طلب المكتب وتسجيل السبب."
+                                );
+                              }}
                             >
                               <XCircle className="h-3.5 w-3.5" />
                               <span>رفض</span>
@@ -935,6 +977,14 @@ function AdminDashboardContent({ profile }: { profile: UserProfile }) {
                           <p className="text-ink-secondary">
                             {o.district} · {o.phone}
                           </p>
+                          <p className="text-[11px] text-ink-muted" dir="ltr">
+                            /o/{o.slug}
+                          </p>
+                          {o.rejectionReason ? (
+                            <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                              سبب الرفض/الإيقاف: {o.rejectionReason}
+                            </p>
+                          ) : null}
                         </div>
                         <OfficeStatusPill status={o.status} />
                       </div>

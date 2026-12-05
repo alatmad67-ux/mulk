@@ -24,6 +24,7 @@ const amiri = Amiri({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://mulk-kb.vercel.app"),
   title: {
     default: "مُلك | عقارات كربلاء المقدسة",
     template: "%s | مُلك - عقارات كربلاء المقدسة",

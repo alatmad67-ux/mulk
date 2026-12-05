@@ -8,7 +8,7 @@ export async function SiteFooter() {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-line bg-surface/60 pb-24 md:pb-8">
+    <footer className="hidden md:block border-t border-line bg-surface/60 pb-8">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <MulkLogo size="sm" showTagline />

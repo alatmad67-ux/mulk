@@ -38,3 +38,47 @@ export function slugifyOfficeName(name: string, suffix: string): string {
   const shortSuffix = suffix.slice(0, 6).toLowerCase();
   return cleaned ? `${cleaned}-${shortSuffix}` : `office-${shortSuffix}`;
 }
+
+export function normalizeOfficeSlug(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80);
+}
+
+export function generatePropertyCode(seed?: string): string {
+  if (seed) {
+    return `MLK-${seed.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase()}`;
+  }
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `MLK-${code}`;
+}
+
+export function getEffectivePropertyCode(property: {
+  id: string;
+  propertyCode?: string | null;
+}): string {
+  if (property.propertyCode && property.propertyCode.trim()) {
+    return property.propertyCode.trim().toUpperCase();
+  }
+  return `MLK-${property.id.slice(0, 6).toUpperCase()}`;
+}
+
+export function generateContractNumber(): string {
+  const now = new Date();
+  const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let suffix = "";
+  for (let i = 0; i < 5; i += 1) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `CNT-${ym}-${suffix}`;
+}

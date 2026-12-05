@@ -1,20 +1,46 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Bath, BedDouble, Building2, Eye, MapPin, Maximize2, Sparkles } from "lucide-react";
+import {
+  Bath,
+  BedDouble,
+  Building2,
+  Eye,
+  MapPin,
+  Maximize2,
+  Sparkles,
+} from "lucide-react";
 import {
   PROPERTY_PURPOSE_LABELS,
   PROPERTY_TYPE_LABELS,
 } from "@/lib/constants/karbala";
-import { formatAreaSqm, formatPriceIqd } from "@/lib/utils";
+import {
+  cn,
+  formatAreaSqm,
+  formatPriceIqd,
+  getEffectivePropertyCode,
+} from "@/lib/utils";
 import type { PropertyListing } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { AvailabilityPill } from "@/components/ui/status-pill";
+import { CardFavoriteButton } from "@/components/properties/card-favorite-button";
 
-export function PropertyCard({ property }: { property: PropertyListing }) {
+export function PropertyCard({
+  property,
+  className,
+}: {
+  property: PropertyListing;
+  className?: string;
+}) {
+  const propertyCode = getEffectivePropertyCode(property);
+  const href = `/p/${encodeURIComponent(propertyCode)}`;
+
   return (
     <Link
-      href={`/properties/${property.id}`}
-      className="group ios-card ios-card-interactive flex flex-col overflow-hidden rounded-3xl"
+      href={href}
+      className={cn(
+        "group ios-card ios-card-interactive flex flex-col overflow-hidden rounded-3xl",
+        className
+      )}
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-surface-muted">
         {property.coverImageUrl ? (
@@ -23,7 +49,7 @@ export function PropertyCard({ property }: { property: PropertyListing }) {
             alt={property.title}
             fill
             loading="lazy"
-            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            sizes="(max-width: 768px) 85vw, (max-width: 1200px) 50vw, 33vw"
             className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
           />
         ) : (
@@ -35,8 +61,13 @@ export function PropertyCard({ property }: { property: PropertyListing }) {
           </div>
         )}
 
+        {/* Bottom gradient for crisp overlay readability */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+
+        {/* Top Badges & Quick Favorite */}
         <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
+            <AvailabilityPill status={property.availabilityStatus} />
             <Badge
               tone={property.purpose === "sale" ? "navy" : "gold"}
               className="backdrop-blur-md bg-white/90 text-[#0B1A2E] dark:bg-[#0B1A2E]/85 dark:text-white"
@@ -44,39 +75,50 @@ export function PropertyCard({ property }: { property: PropertyListing }) {
               {PROPERTY_PURPOSE_LABELS[property.purpose]}
             </Badge>
             {property.isFeatured ? (
-              <Badge tone="gold" className="backdrop-blur-md bg-[#0B1A2E]/85 text-[#E7C675]">
+              <Badge
+                tone="gold"
+                className="backdrop-blur-md bg-[#0B1A2E]/85 text-[#E7C675]"
+              >
                 <Sparkles className="h-3 w-3" />
                 <span>مميز</span>
               </Badge>
             ) : null}
           </div>
 
-          {property.availabilityStatus !== "available" ? (
-            <AvailabilityPill status={property.availabilityStatus} />
-          ) : null}
+          <CardFavoriteButton propertyId={property.id} />
+        </div>
+
+        {/* Bottom Property Code Pill */}
+        <div className="absolute inset-x-3 bottom-2.5 flex items-center justify-between gap-2">
+          <span
+            className="rounded-full bg-gold px-2.5 py-0.5 text-[10px] font-bold text-[#070E19] tabular-nums shadow-xs"
+            dir="ltr"
+          >
+            #{propertyCode}
+          </span>
+          <span className="rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+            {PROPERTY_TYPE_LABELS[property.propertyType]}
+          </span>
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5 space-y-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
-            <span className="inline-flex items-center gap-1 font-medium text-ink-secondary">
-              <MapPin className="h-3.5 w-3.5 text-gold" />
-              {property.district}
-            </span>
-            <span>{PROPERTY_TYPE_LABELS[property.propertyType]}</span>
-          </div>
-
-          <h3 className="line-clamp-1 text-base font-semibold text-ink group-hover:text-gold transition-colors">
+      <div className="flex flex-1 flex-col justify-between p-4 space-y-3">
+        <div className="space-y-1">
+          <h3 className="line-clamp-1 text-base font-bold text-ink group-hover:text-gold transition-colors">
             {property.title}
           </h3>
 
-          <p className="text-lg font-bold text-navy dark:text-gold tabular-nums">
+          <p className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-gold" />
+            <span className="truncate">{property.district}</span>
+          </p>
+
+          <p className="pt-0.5 text-lg font-bold text-navy dark:text-gold tabular-nums">
             {formatPriceIqd(property.priceIqd)}
           </p>
         </div>
 
-        <div className="flex items-center justify-between border-t border-line pt-3 text-xs text-ink-secondary">
+        <div className="flex items-center justify-between border-t border-line pt-2.5 text-xs text-ink-secondary">
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1 tabular-nums">
               <Maximize2 className="h-3.5 w-3.5 text-ink-muted" />

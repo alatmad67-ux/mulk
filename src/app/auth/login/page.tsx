@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, LogIn, Mail, Lock } from "lucide-react";
@@ -13,19 +13,40 @@ import { Input } from "@/components/ui/input";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { firebaseReady, loginWithEmail, loginWithGoogle, error, clearError } =
-    useAuth();
+  const {
+    firebaseReady,
+    loading,
+    profile,
+    needsOnboarding,
+    loginWithEmail,
+    loginWithGoogle,
+    error,
+    clearError,
+  } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (loading) return;
+    if (needsOnboarding) {
+      router.replace("/auth/complete-profile");
+    } else if (profile) {
+      router.replace(getDashboardPathForRole(profile.role));
+    }
+  }, [loading, profile, needsOnboarding, router]);
 
   async function handleEmailLogin(e: FormEvent) {
     e.preventDefault();
     clearError();
     setSubmitting(true);
     try {
-      const profile = await loginWithEmail(email, password);
-      router.push(getDashboardPathForRole(profile.role));
+      const result = await loginWithEmail(email, password);
+      if (result.needsOnboarding || !result.profile) {
+        router.push("/auth/complete-profile");
+      } else {
+        router.push(getDashboardPathForRole(result.profile.role));
+      }
     } catch {
       // Error surfaced through AuthContext
     } finally {
@@ -37,8 +58,12 @@ export default function LoginPage() {
     clearError();
     setSubmitting(true);
     try {
-      const profile = await loginWithGoogle();
-      router.push(getDashboardPathForRole(profile.role));
+      const result = await loginWithGoogle();
+      if (result.needsOnboarding || !result.profile) {
+        router.push("/auth/complete-profile");
+      } else {
+        router.push(getDashboardPathForRole(result.profile.role));
+      }
     } catch {
       // Error surfaced through AuthContext
     } finally {

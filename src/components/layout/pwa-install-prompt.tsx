@@ -10,22 +10,23 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const SNOOZE_UNTIL_KEY = "mulk-pwa-banner-snoozed-until";
-const SNOOZE_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SESSION_DISMISS_KEY = "mulk-pwa-session-dismissed";
 const emptySubscribe = () => () => {};
 
 function getPwaEnvironmentSnapshot(): string {
   if (typeof window === "undefined") return "1:1:0:0:0";
+
   const standalone =
     window.matchMedia("(display-mode: standalone)").matches ||
     (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
 
-  const snoozedUntil = Number(
-    window.localStorage.getItem(SNOOZE_UNTIL_KEY) ?? "0"
-  );
-  const dismissed =
-    (Number.isFinite(snoozedUntil) && snoozedUntil > Date.now()) ||
-    window.localStorage.getItem("mulk-pwa-banner-dismissed") === "1";
+  // Session-only dismissal so uninstalling & revisiting or reloading browser always re-evaluates cleanly
+  let sessionDismissed = false;
+  try {
+    sessionDismissed = window.sessionStorage.getItem(SESSION_DISMISS_KEY) === "1";
+  } catch {
+    sessionDismissed = false;
+  }
 
   const ua = window.navigator.userAgent;
   const ios =
@@ -35,30 +36,32 @@ function getPwaEnvironmentSnapshot(): string {
     ios && /Safari/i.test(ua) && !/(CriOS|FxiOS|EdgiOS|OPiOS)/i.test(ua);
   const android = /Android/i.test(ua);
 
-  return `${standalone ? "1" : "0"}:${dismissed ? "1" : "0"}:${ios ? "1" : "0"}:${iosSafari ? "1" : "0"}:${android ? "1" : "0"}`;
+  return `${standalone ? "1" : "0"}:${sessionDismissed ? "1" : "0"}:${ios ? "1" : "0"}:${iosSafari ? "1" : "0"}:${android ? "1" : "0"}`;
 }
 
 export function PwaInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [dismissedLocal, setDismissedLocal] = useState(false);
+  const [dismissedSession, setDismissedSession] = useState(false);
+  const [installedNow, setInstalledNow] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [recheckTick, setRecheckTick] = useState(0);
 
   const envSnapshot = useSyncExternalStore(
     emptySubscribe,
-    getPwaEnvironmentSnapshot,
-    () => "1:1:0:0:0"
+    () => `${getPwaEnvironmentSnapshot()}:${recheckTick}`,
+    () => "1:1:0:0:0:0"
   );
   const [
     standaloneFlag,
-    dismissedFlag,
+    sessionDismissedFlag,
     iosFlag,
     iosSafariFlag,
     androidFlag,
   ] = envSnapshot.split(":");
 
-  const isStandalone = standaloneFlag === "1";
-  const dismissed = dismissedLocal || dismissedFlag === "1";
+  const isStandalone = standaloneFlag === "1" || installedNow;
+  const dismissed = dismissedSession || sessionDismissedFlag === "1";
   const isIos = iosFlag === "1";
   const isIosSafari = iosSafariFlag === "1";
   const isAndroid = androidFlag === "1";
@@ -76,38 +79,44 @@ export function PwaInstallPrompt() {
 
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
+      // Chromium only fires beforeinstallprompt when NOT currently installed (including after uninstall!)
+      setInstalledNow(false);
+      setDismissedSession(false);
+      try {
+        window.sessionStorage.removeItem(SESSION_DISMISS_KEY);
+      } catch {
+        // Ignore storage error
+      }
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
 
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
-      setDismissedLocal(true);
-      try {
-        window.localStorage.setItem(
-          SNOOZE_UNTIL_KEY,
-          String(Date.now() + 365 * 24 * 60 * 60 * 1000)
-        );
-      } catch {
-        // Ignore storage errors
-      }
+      setInstalledNow(true);
+    };
+
+    const handleVisibilityOrFocus = () => {
+      setRecheckTick((n) => n + 1);
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     window.addEventListener("appinstalled", handleAppInstalled);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleAppInstalled);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
     };
   }, []);
 
   function handleDismiss() {
-    setDismissedLocal(true);
+    setDismissedSession(true);
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.setItem(
-          SNOOZE_UNTIL_KEY,
-          String(Date.now() + SNOOZE_DURATION_MS)
-        );
+        window.sessionStorage.setItem(SESSION_DISMISS_KEY, "1");
       } catch {
         // Ignore storage errors
       }
@@ -122,7 +131,7 @@ export function PwaInstallPrompt() {
       const choice = await deferredPrompt.userChoice;
       setDeferredPrompt(null);
       if (choice.outcome === "accepted") {
-        setDismissedLocal(true);
+        setInstalledNow(true);
       } else {
         handleDismiss();
       }
@@ -136,7 +145,7 @@ export function PwaInstallPrompt() {
   }
 
   return (
-    <div className="fixed bottom-20 left-4 right-4 z-30 mx-auto max-w-md md:bottom-6 md:left-6 md:right-auto">
+    <div className="fixed bottom-20 left-4 right-4 z-30 mx-auto max-w-md md:bottom-6 md:left-6 md:right-auto print:hidden">
       <div className="ios-card rounded-3xl border border-gold/30 p-4 shadow-xl">
         <div className="flex items-start gap-3">
           <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-2xl border border-gold/30 bg-navy">
@@ -152,7 +161,7 @@ export function PwaInstallPrompt() {
           <div className="flex-1 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-bold text-ink">
-                ثبّت تطبيق مُلك على هاتفك
+                ثبّت تطبيق مُلك على جهازك
               </p>
               <button
                 type="button"
@@ -167,7 +176,7 @@ export function PwaInstallPrompt() {
             {deferredPrompt ? (
               <>
                 <p className="text-xs leading-relaxed text-ink-secondary">
-                  وصول سريع لعقارات كربلاء، تصفح بوضع الشاشة الكاملة، وإشعارات فورية.
+                  وصول سريع لعقارات كربلاء بوضع الشاشة الكاملة دون الحاجة لفتح المتصفح.
                 </p>
                 <div className="flex items-center gap-2 pt-1">
                   <Button
@@ -192,13 +201,13 @@ export function PwaInstallPrompt() {
             ) : isIos ? (
               isIosSafari ? (
                 <p className="text-xs leading-relaxed text-ink-secondary">
-                  لتثبيت التطبيق على iPhone أو iPad: اضغط زر المشاركة{" "}
-                  <Share className="inline h-3.5 w-3.5 text-gold" /> أسفل الشاشة ثم اختر{" "}
+                  للتثبيت على iPhone أو iPad: اضغط زر المشاركة{" "}
+                  <Share className="inline h-3.5 w-3.5 text-gold" /> في Safari ثم اختر{" "}
                   <strong className="text-ink">«إضافة إلى الشاشة الرئيسية»</strong>.
                 </p>
               ) : (
                 <p className="text-xs leading-relaxed text-ink-secondary">
-                  لتثبيت التطبيق على iPhone، افتح الموقع في متصفح{" "}
+                  للتثبيت على iPhone، افتح الموقع في متصفح{" "}
                   <strong className="text-ink">Safari</strong> ثم اضغط زر المشاركة{" "}
                   <Share className="inline h-3.5 w-3.5 text-gold" /> واختر «إضافة إلى الشاشة الرئيسية».
                 </p>

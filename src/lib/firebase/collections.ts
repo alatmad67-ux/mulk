@@ -15,4 +15,6 @@ export const COLLECTIONS = {
   SETTINGS: "settings",
   AUDIT_LOGS: "audit_logs",
   PROMO_CAMPAIGNS: "promo_campaigns",
+  CONTRACTS: "contracts",
+  PROPERTY_REPORTS: "property_reports",
 } as const;

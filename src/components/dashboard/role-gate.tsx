@@ -15,7 +15,7 @@ interface RoleGateProps {
 }
 
 export function RoleGate({ allowedRoles, children }: RoleGateProps) {
-  const { loading, profile, firebaseReady } = useAuth();
+  const { loading, profile, firebaseUser, needsOnboarding, firebaseReady } = useAuth();
 
   if (loading) {
     return (
@@ -26,6 +26,30 @@ export function RoleGate({ allowedRoles, children }: RoleGateProps) {
           <div className="h-32 animate-pulse rounded-3xl bg-surface-muted" />
           <div className="h-32 animate-pulse rounded-3xl bg-surface-muted" />
         </div>
+      </div>
+    );
+  }
+
+  if (!profile && (needsOnboarding || firebaseUser)) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16">
+        <Card className="text-center space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h2 className="text-xl font-bold text-ink">
+            أكمل اختيار نوع الحساب والبيانات
+          </h2>
+          <p className="text-sm leading-relaxed text-ink-secondary">
+            تم تسجيل دخولك بنجاح، ويتبقى خطوة واحدة لتحديد نوع حسابك وإكمال
+            بياناتك قبل فتح لوحة التحكم.
+          </p>
+          <div className="flex justify-center pt-2">
+            <Link href="/auth/complete-profile">
+              <Button variant="primary">إكمال إعداد الحساب</Button>
+            </Link>
+          </div>
+        </Card>
       </div>
     );
   }

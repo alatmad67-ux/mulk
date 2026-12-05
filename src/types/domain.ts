@@ -65,6 +65,7 @@ export interface UserProfile {
   role: UserRole;
   accountStatus: AccountStatus;
   officeId: string | null;
+  onboardingCompleted?: boolean;
   fcmTokens: string[];
   notificationPrefs: NotificationPreferences;
   createdAt: string;
@@ -83,17 +84,29 @@ export interface RealEstateOffice {
   id: string;
   ownerUid: string;
   name: string;
+  responsibleName?: string;
+  email?: string;
   slug: string;
+  previousSlugs?: string[];
   licenseNumber: string;
+  governorate?: string;
   district: string;
   address: string;
+  location?: PropertyLocation | null;
   phone: string;
   whatsapp: string;
   bio: string;
+  services?: string[];
+  establishedYear?: number | null;
   logoUrl: string | null;
   coverUrl: string | null;
   status: OfficeStatus;
   verifiedByAdmin: boolean;
+  rejectionReason?: string | null;
+  reviewedByAdminUid?: string | null;
+  reviewedAt?: string | null;
+  reviewsCount?: number;
+  ratingAverage?: number | null;
   commissionAgreement: CommissionAgreementSummary | null;
   stats: {
     activeListings: number;
@@ -110,6 +123,7 @@ export interface PropertyLocation {
 
 export interface PropertyListing {
   id: string;
+  propertyCode?: string;
   title: string;
   description: string;
   purpose: PropertyPurpose;
@@ -118,6 +132,7 @@ export interface PropertyListing {
   addressDetails: string;
   location: PropertyLocation;
   priceIqd: number;
+  isNegotiable?: boolean;
   currency: "IQD";
   areaSqm: number;
   bedrooms: number | null;
@@ -343,6 +358,72 @@ export interface AdPackageConfig {
   featuresAr: string[];
 }
 
+export interface PromoBannerItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  link: string;
+  imageUrl: string | null;
+  isActive: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export type ContractDealType = "sale" | "rent";
+
+export type ContractStatus = "draft" | "ready_to_print" | "printed" | "archived";
+
+export interface ContractPartyDetails {
+  name: string;
+  phone: string;
+  identifierNotes: string;
+}
+
+export interface OfficeContract {
+  id: string;
+  contractNumber: string;
+  officeId: string;
+  officeName: string;
+  createdByUid: string;
+  dealType: ContractDealType;
+  status: ContractStatus;
+  propertySource: "platform" | "external";
+  propertyId: string | null;
+  propertyCode: string | null;
+  propertyTitle: string;
+  propertyTypeLabel: string;
+  propertyDistrict: string;
+  propertyAddress: string;
+  propertyAreaSqm: number | null;
+  deedType: string;
+  firstParty: ContractPartyDetails;
+  secondParty: ContractPartyDetails;
+  amountIqd: number;
+  rentDuration: string;
+  startDate: string;
+  endDate: string;
+  additionalTerms: string;
+  notes: string;
+  scannedCopyUrl: string | null;
+  pdfTemplateStatus: "pending_legal_template" | "ready";
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface PropertyReport {
+  id: string;
+  propertyId: string;
+  propertyCode: string | null;
+  propertyTitle: string;
+  reporterUid: string | null;
+  reason: string;
+  details: string;
+  status: "open" | "reviewed" | "dismissed";
+  createdAt: string;
+}
+
 export interface PlatformSettings {
   id: "platform";
   packages: AdPackageConfig[];
@@ -353,6 +434,7 @@ export interface PlatformSettings {
   };
   availabilityReminderDays: number;
   karbalaDistricts: string[];
+  promoBanners?: PromoBannerItem[];
   updatedByAdminUid: string | null;
   updatedAt: string;
 }

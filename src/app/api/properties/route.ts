@@ -5,6 +5,7 @@ import { matchPropertyWithOpenRequests } from "@/lib/data/matching";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { buildRateLimitResponse, checkRateLimit } from "@/lib/security/rate-limit";
+import { generatePropertyCode } from "@/lib/utils";
 import type {
   ModerationStatus,
   PackageCode,
@@ -34,6 +35,7 @@ interface CreatePropertyBody {
   lat?: unknown;
   lng?: unknown;
   priceIqd?: unknown;
+  isNegotiable?: unknown;
   areaSqm?: unknown;
   bedrooms?: unknown;
   bathrooms?: unknown;
@@ -174,6 +176,7 @@ export async function POST(request: Request) {
   const lng = Number(body.lng);
 
   const newProperty: Omit<PropertyListing, "id"> = {
+    propertyCode: generatePropertyCode(propertyRef.id),
     title,
     description,
     purpose,
@@ -188,6 +191,7 @@ export async function POST(request: Request) {
       lng: Number.isFinite(lng) && lng !== 0 ? lng : null,
     },
     priceIqd: Math.round(priceIqd),
+    isNegotiable: Boolean(body.isNegotiable),
     currency: "IQD",
     areaSqm: Math.round(areaSqm),
     bedrooms: toOptionalPositiveInt(body.bedrooms),

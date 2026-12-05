@@ -15,7 +15,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const { profile } = useAuth();
+  const { profile, needsOnboarding } = useAuth();
 
   const items = [
     { href: "/", label: "الرئيسية", icon: Home, accent: false },
@@ -34,7 +34,14 @@ export function MobileBottomNav() {
           icon: UserCircle2,
           accent: false,
         }
-      : { href: "/auth/login", label: "دخول", icon: LogIn, accent: false },
+      : needsOnboarding
+        ? {
+            href: "/auth/complete-profile",
+            label: "إكمال التسجيل",
+            icon: UserCircle2,
+            accent: false,
+          }
+        : { href: "/auth/login", label: "دخول", icon: LogIn, accent: false },
   ];
 
   return (

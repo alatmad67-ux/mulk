@@ -27,8 +27,9 @@ async function PropertiesResults({
   searchParamsPromise: Promise<RawSearchParams>;
 }) {
   const sp = await searchParamsPromise;
+  const q = readSingle(sp.q);
   const purposeRaw = readSingle(sp.purpose);
-  const typeRaw = readSingle(sp.type);
+  const typeRaw = readSingle(sp.type) ?? readSingle(sp.propertyType);
   const district = readSingle(sp.district);
   const minPrice = readNum(sp.minPrice);
   const maxPrice = readNum(sp.maxPrice);
@@ -51,6 +52,7 @@ async function PropertiesResults({
       : "newest";
 
   const result = await fetchApprovedProperties({
+    q,
     purpose,
     propertyType,
     district,
@@ -65,6 +67,7 @@ async function PropertiesResults({
     <div className="space-y-6">
       <PropertyFilters
         initial={{
+          q,
           purpose: purposeRaw,
           propertyType: typeRaw,
           district,

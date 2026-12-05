@@ -50,7 +50,7 @@ async function OfficesList() {
       {result.data.map((office) => (
         <Link
           key={office.id}
-          href={`/offices/${office.slug}`}
+          href={`/o/${office.slug}`}
           className="block"
         >
           <Card interactive className="h-full space-y-4">

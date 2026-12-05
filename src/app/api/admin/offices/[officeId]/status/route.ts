@@ -8,6 +8,7 @@ import type { AccountStatus, OfficeStatus, RealEstateOffice } from "@/types/doma
 interface StatusBody {
   status?: unknown;
   notes?: unknown;
+  rejectionReason?: unknown;
 }
 
 const ALLOWED_OFFICE_STATUSES: OfficeStatus[] = [
@@ -50,6 +51,21 @@ export async function PATCH(
     );
   }
 
+  const rawReason =
+    typeof body.rejectionReason === "string"
+      ? body.rejectionReason.trim()
+      : typeof body.notes === "string"
+        ? body.notes.trim()
+        : "";
+  const cleanReason = rawReason.slice(0, 400);
+
+  if (nextStatus === "rejected" && cleanReason.length < 3) {
+    return NextResponse.json(
+      { error: "يرجى كتابة سبب الرفض بوضوح ليتم إشعار صاحب المكتب به." },
+      { status: 400 }
+    );
+  }
+
   const admin = getAdminServices()!;
   const officeRef = admin.db.collection(COLLECTIONS.OFFICES).doc(officeId);
   const officeSnap = await officeRef.get();
@@ -69,6 +85,9 @@ export async function PATCH(
     tx.update(officeRef, {
       status: nextStatus,
       verifiedByAdmin: nextStatus === "active",
+      rejectionReason: nextStatus === "active" ? null : cleanReason || null,
+      reviewedByAdminUid: auth.user.uid,
+      reviewedAt: nowIso,
       updatedAt: nowIso,
     });
     tx.update(admin.db.collection(COLLECTIONS.USERS).doc(office.ownerUid), {
@@ -77,17 +96,32 @@ export async function PATCH(
     });
   });
 
+  // Sync Firebase Custom Claims for office status
+  try {
+    const userRecord = await admin.auth.getUser(office.ownerUid);
+    await admin.auth.setCustomUserClaims(office.ownerUid, {
+      ...(userRecord.customClaims ?? {}),
+      role: "office",
+      officeStatus: nextStatus,
+      officeId,
+    });
+  } catch {
+    // Non-fatal custom claims sync
+  }
+
   await writeAuditLog({
     actorUid: auth.user.uid,
     actorRole: "super_admin",
     action: `office_status_${nextStatus}`,
     targetCollection: COLLECTIONS.OFFICES,
     targetId: officeId,
-    summary: `تغيير حالة مكتب «${office.name}» إلى ${nextStatus}.`,
+    summary: `تغيير حالة مكتب «${office.name}» إلى ${nextStatus}${cleanReason ? ` — السبب: ${cleanReason}` : ""}.`,
     metadata: {
       officeName: office.name,
       nextStatus,
-      notes: typeof body.notes === "string" ? body.notes.slice(0, 300) : null,
+      rejectionReason: nextStatus === "active" ? null : cleanReason || null,
+      reviewedByAdminUid: auth.user.uid,
+      reviewedAt: nowIso,
     },
   });
 
@@ -97,19 +131,24 @@ export async function PATCH(
       nextStatus === "active" ? "listing_approved" : "listing_rejected",
     title:
       nextStatus === "active"
-        ? "تم تفعيل حساب مكتبك العقاري في مُلك"
-        : "تحديث حالة اعتماد مكتبك العقاري",
+        ? "تم اعتماد مكتبك العقاري في مُلك"
+        : nextStatus === "rejected"
+          ? "تم رفض طلب اعتماد المكتب العقاري"
+          : "تحديث حالة اعتماد مكتبك العقاري",
     body:
       nextStatus === "active"
-        ? `أصبح مكتب «${office.name}» معتمداً ويمكنك الآن نشر العقارات وإدارة المعاينات.`
-        : `تم تحديث حالة مكتب «${office.name}» إلى: ${nextStatus}.`,
+        ? `أصبح مكتب «${office.name}» معتمداً ويمكنك الآن نشر العقارات وإدارة العقود والمعاينات.`
+        : nextStatus === "rejected"
+          ? `تم رفض اعتماد مكتب «${office.name}». السبب: ${cleanReason}. يمكنك تعديل البيانات وإعادة الإرسال من لوحة المكتب.`
+          : `تم تحديث حالة مكتب «${office.name}» إلى: ${nextStatus}.`,
     link: "/dashboard/office",
-    dedupeKey: `office_status:${officeId}:${nextStatus}:${nowIso.slice(0, 13)}`,
+    dedupeKey: `office_status:${officeId}:${nextStatus}:${nowIso.slice(0, 16)}`,
   });
 
   return NextResponse.json({
     ok: true,
     officeId,
     status: nextStatus,
+    rejectionReason: nextStatus === "active" ? null : cleanReason || null,
   });
 }

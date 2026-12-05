@@ -3,12 +3,17 @@ import { requireSuperAdmin, writeAuditLog } from "@/lib/auth/server";
 import { fetchPlatformSettings } from "@/lib/data/public-queries";
 import { getAdminServices } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import type { AdPackageConfig, PlatformSettings } from "@/types/domain";
+import type {
+  AdPackageConfig,
+  PlatformSettings,
+  PromoBannerItem,
+} from "@/types/domain";
 
 interface UpdateSettingsBody {
   packages?: unknown;
   availabilityReminderDays?: unknown;
   karbalaDistricts?: unknown;
+  promoBanners?: unknown;
   paymentGateways?: {
     manualEnabled?: boolean;
     electronicEnabled?: boolean;
@@ -94,11 +99,43 @@ export async function PATCH(request: Request) {
         .slice(0, 60)
     : current.karbalaDistricts;
 
+  const nextBanners: PromoBannerItem[] = Array.isArray(body.promoBanners)
+    ? body.promoBanners
+        .filter((b): b is Record<string, unknown> => typeof b === "object" && b !== null)
+        .map((b, idx) => ({
+          id: String(b.id ?? `banner-${idx}-${Date.now()}`).slice(0, 64),
+          title: String(b.title ?? "").trim().slice(0, 100),
+          subtitle: String(b.subtitle ?? "").trim().slice(0, 200),
+          ctaLabel: String(b.ctaLabel ?? "اكتشف الآن").trim().slice(0, 40),
+          link:
+            typeof b.link === "string" && b.link.trim().startsWith("/")
+              ? b.link.trim().slice(0, 200)
+              : "/properties",
+          imageUrl:
+            typeof b.imageUrl === "string" &&
+            b.imageUrl.trim().startsWith("https://res.cloudinary.com/")
+              ? b.imageUrl.trim().slice(0, 500)
+              : null,
+          isActive: Boolean(b.isActive ?? true),
+          expiresAt:
+            typeof b.expiresAt === "string" && b.expiresAt.trim()
+              ? b.expiresAt.trim().slice(0, 40)
+              : null,
+          createdAt:
+            typeof b.createdAt === "string" && b.createdAt.trim()
+              ? b.createdAt.trim().slice(0, 40)
+              : new Date().toISOString(),
+        }))
+        .filter((b) => b.title.length >= 2)
+        .slice(0, 10)
+    : (current.promoBanners ?? []);
+
   const nowIso = new Date().toISOString();
   const nextSettings: PlatformSettings = {
     ...current,
     packages: nextPackages,
     karbalaDistricts: nextDistricts.length > 0 ? nextDistricts : current.karbalaDistricts,
+    promoBanners: nextBanners,
     availabilityReminderDays: Math.round(reminderDays),
     paymentGateways: {
       manualEnabled:

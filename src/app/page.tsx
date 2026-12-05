@@ -1,23 +1,19 @@
 import { Suspense } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
-  Building,
   Building2,
   Camera,
-  Castle,
   CheckCircle2,
   ClipboardList,
-  Compass,
-  Home,
-  Landmark,
+  MapPin,
   ShieldCheck,
   Sparkles,
-  Store,
-  Trees,
   TrendingUp,
 } from "lucide-react";
-import { PROPERTY_TYPE_LABELS } from "@/lib/constants/karbala";
 import {
+  fetchActiveOffices,
+  fetchActivePromoBanners,
   fetchHomeShowcaseProperties,
   fetchPlatformSettings,
 } from "@/lib/data/public-queries";
@@ -26,8 +22,124 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { CategoryStrip } from "@/components/home/category-strip";
+import { HomeGreeting } from "@/components/home/home-greeting";
+import { PromoBannerCarousel } from "@/components/home/promo-banner-carousel";
 import { PropertyCard } from "@/components/properties/property-card";
 import { PropertyFilters } from "@/components/properties/property-filters";
+
+async function HomeBannersSection() {
+  const activeBanners = await fetchActivePromoBanners();
+
+  if (activeBanners.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <PromoBannerCarousel banners={activeBanners} />
+    </section>
+  );
+}
+
+async function HomeOfficesSection() {
+  const officesResult = await fetchActiveOffices();
+  if (!officesResult.configured || officesResult.data.length === 0) {
+    return null;
+  }
+
+  const featuredOffices = officesResult.data.slice(0, 6);
+
+  return (
+    <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Building2 className="h-5 w-5 text-gold" />
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-ink">
+              المكاتب العقارية المعتمدة
+            </h2>
+            <p className="text-xs text-ink-muted">
+              مكاتب موثوقة في كربلاء المقدسة
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/offices"
+          className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:border-gold/50 hover:text-gold transition-colors"
+        >
+          عرض الكل
+        </Link>
+      </div>
+
+      <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar snap-x sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:overflow-visible sm:pb-0">
+        {featuredOffices.map((office) => (
+          <Link
+            key={office.id}
+            href={`/o/${encodeURIComponent(office.slug)}`}
+            className="snap-start w-[80vw] max-w-[310px] shrink-0 sm:w-auto sm:max-w-none block"
+          >
+            <Card interactive className="h-full overflow-hidden p-0">
+              <div className="relative h-24 w-full bg-gradient-to-br from-navy to-[#13294B]">
+                {office.coverUrl ? (
+                  <Image
+                    src={office.coverUrl}
+                    alt={office.name}
+                    fill
+                    loading="lazy"
+                    sizes="320px"
+                    className="object-cover"
+                  />
+                ) : null}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                <div className="absolute top-2.5 right-2.5">
+                  {office.verifiedByAdmin ? (
+                    <Badge tone="gold">
+                      <ShieldCheck className="h-3 w-3" />
+                      <span>موثّق</span>
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="p-4 -mt-7 relative space-y-2">
+                <div className="flex items-end gap-3">
+                  <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-surface bg-navy text-gold shadow-md">
+                    {office.logoUrl ? (
+                      <Image
+                        src={office.logoUrl}
+                        alt={office.name}
+                        fill
+                        sizes="48px"
+                        className="object-cover"
+                      />
+                    ) : (
+                      <Building2 className="h-5 w-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 pt-2">
+                    <h3 className="truncate text-sm font-bold text-ink">
+                      {office.name}
+                    </h3>
+                    <p className="inline-flex items-center gap-1 text-[11px] text-ink-secondary">
+                      <MapPin className="h-3 w-3 text-gold" />
+                      <span className="truncate">{office.district}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-line pt-2.5 text-[11px] text-ink-muted">
+                  <span>{office.stats?.activeListings ?? 0} عقار منشور</span>
+                  <span className="font-semibold text-gold">زيارة المكتب &larr;</span>
+                </div>
+              </div>
+            </Card>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 async function HomeShowcaseSection() {
   const showcase = await fetchHomeShowcaseProperties();
@@ -64,7 +176,7 @@ async function HomeShowcaseSection() {
       <EmptyState
         icon={<Building2 className="h-6 w-6" />}
         title="لا توجد عقارات منشورة حالياً"
-        description="تم ربط قاعدة البيانات بنجاح. ستظهر هنا العقارات المعتمدة فور إضافتها ومراجعتها من إدارة مُلك."
+        description="ستظهر هنا العقارات المعتمدة فور إضافتها ومراجعتها من إدارة مُلك."
         action={
           <Link href="/request-property">
             <Button variant="primary" size="sm">
@@ -77,45 +189,54 @@ async function HomeShowcaseSection() {
   }
 
   return (
-    <div className="space-y-12">
+    <div className="space-y-8 sm:space-y-10">
       {featured.length > 0 ? (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-gold" />
-              <h2 className="text-xl sm:text-2xl font-bold text-ink">
-                عقارات مميزة في كربلاء
-              </h2>
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-ink">
+                  العقارات المميزة
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  أفضل العقارات المختارة في كربلاء
+                </p>
+              </div>
             </div>
             <Link
               href="/properties"
-              className="text-sm font-medium text-gold hover:underline"
+              className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:border-gold/50 hover:text-gold transition-colors"
             >
               عرض الكل
             </Link>
           </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar snap-x sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:overflow-visible sm:pb-0">
             {featured.map((property) => (
-              <PropertyCard key={property.id} property={property} />
+              <PropertyCard
+                key={property.id}
+                property={property}
+                className="snap-start w-[82vw] max-w-[330px] shrink-0 sm:w-auto sm:max-w-none"
+              />
             ))}
           </div>
         </div>
       ) : null}
 
       {latest.length > 0 ? (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl sm:text-2xl font-bold text-ink">
-              أحدث العقارات المضافة
+            <h2 className="text-lg sm:text-xl font-bold text-ink">
+              أحدث العقارات في كربلاء
             </h2>
             <Link
               href="/properties?sort=newest"
-              className="text-sm font-medium text-gold hover:underline"
+              className="text-xs font-semibold text-gold hover:underline"
             >
-              تصفح المزيد
+              المزيد
             </Link>
           </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {latest.map((property) => (
               <PropertyCard key={property.id} property={property} />
             ))}
@@ -124,23 +245,23 @@ async function HomeShowcaseSection() {
       ) : null}
 
       {mostViewed.length > 0 ? (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <TrendingUp className="h-5 w-5 text-gold" />
-              <h2 className="text-xl sm:text-2xl font-bold text-ink">
+              <h2 className="text-lg sm:text-xl font-bold text-ink">
                 الأكثر مشاهدة
               </h2>
             </div>
             <Link
               href="/properties?sort=most_viewed"
-              className="text-sm font-medium text-gold hover:underline"
+              className="text-xs font-semibold text-gold hover:underline"
             >
-              الأكثر طلباً
+              تصفح الكل
             </Link>
           </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {mostViewed.map((property) => (
+          <div className="grid gap-4 sm:gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {mostViewed.slice(0, 3).map((property) => (
               <PropertyCard key={property.id} property={property} />
             ))}
           </div>
@@ -152,38 +273,51 @@ async function HomeShowcaseSection() {
 
 async function PackagesPreviewSection() {
   const settings = await fetchPlatformSettings();
+  const packages = settings.data.packages.filter((p) => p.isActive);
+
   return (
-    <div className="grid gap-5 md:grid-cols-2">
-      {settings.data.packages.map((pkg) => (
-        <Card key={pkg.code} interactive className="flex flex-col justify-between space-y-5">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
+    <div className="grid gap-4 md:grid-cols-2">
+      {packages.map((pkg) => (
+        <Card
+          key={pkg.code}
+          interactive
+          className="flex flex-col justify-between space-y-4 p-5"
+        >
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
               <Badge tone={pkg.includesPhotography ? "gold" : "navy"}>
-                {pkg.includesPhotography ? "إعلان + تصوير احترافي" : "إعلان قياسي"}
+                {pkg.includesPhotography ? "تصوير احترافي" : "إعلان قياسي"}
               </Badge>
-              <span className="text-xl font-bold text-navy dark:text-gold tabular-nums">
+              <span className="text-base font-bold text-gold tabular-nums">
                 {formatPriceIqd(pkg.priceIqd)}
               </span>
             </div>
-            <h3 className="text-lg font-bold text-ink">{pkg.nameAr}</h3>
-            <p className="text-sm leading-relaxed text-ink-secondary">
+
+            <h3 className="text-base sm:text-lg font-bold text-ink">{pkg.nameAr}</h3>
+            <p className="text-xs sm:text-sm leading-relaxed text-ink-secondary">
               {pkg.descriptionAr}
             </p>
-            <ul className="space-y-2 pt-2">
+
+            <ul className="space-y-1.5 pt-1">
               {pkg.featuresAr.map((feat) => (
                 <li
                   key={feat}
-                  className="flex items-center gap-2 text-xs sm:text-sm text-ink-secondary"
+                  className="flex items-center gap-2 text-xs text-ink-secondary"
                 >
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-gold" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-gold" />
                   <span>{feat}</span>
                 </li>
               ))}
             </ul>
           </div>
-          <Link href="/packages" className="block">
-            <Button variant="secondary" className="w-full">
-              تفاصيل الباقة والدفع
+
+          <Link href="/properties/new">
+            <Button
+              variant={pkg.includesPhotography ? "primary" : "secondary"}
+              size="sm"
+              className="w-full"
+            >
+              أضف عقارك الآن
             </Button>
           </Link>
         </Card>
@@ -192,91 +326,24 @@ async function PackagesPreviewSection() {
   );
 }
 
-const QUICK_TYPE_LINKS = [
-  { key: "house", label: PROPERTY_TYPE_LABELS.house, icon: Home },
-  { key: "villa", label: PROPERTY_TYPE_LABELS.villa, icon: Castle },
-  { key: "apartment", label: PROPERTY_TYPE_LABELS.apartment, icon: Building2 },
-  { key: "land", label: PROPERTY_TYPE_LABELS.land, icon: Landmark },
-  { key: "commercial", label: PROPERTY_TYPE_LABELS.commercial, icon: Store },
-  { key: "building", label: PROPERTY_TYPE_LABELS.building, icon: Building },
-  { key: "farm", label: PROPERTY_TYPE_LABELS.farm, icon: Trees },
-] as const;
-
 export default function HomePage() {
   return (
-    <div className="space-y-8 sm:space-y-12 pb-14 md:pb-12">
-      {/* Compact Mobile-First Header & Search */}
-      <section className="relative overflow-hidden border-b border-line bg-gradient-to-b from-navy/[0.04] via-transparent to-transparent dark:from-navy/40">
-        <div className="mx-auto max-w-7xl px-4 pt-5 pb-6 sm:px-6 sm:pt-8 sm:pb-8 lg:px-8 space-y-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div className="max-w-2xl space-y-2">
-              <Badge tone="gold">
-                <Compass className="h-3.5 w-3.5" />
-                <span>عقارات كربلاء المقدسة</span>
-              </Badge>
-
-              <h1 className="text-2xl sm:text-4xl font-bold leading-snug tracking-tight text-ink">
-                منصة <span className="text-gold font-[family-name:var(--font-display)]">مُلك</span>{" "}
-                للعقارات الموثوقة في كربلاء
-              </h1>
-
-              <p className="text-sm sm:text-base text-ink-secondary">
-                عقارات سكنية وتجارية للبيع والإيجار بإشراف إداري مباشر ومكاتب معتمدة.
-              </p>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Link href="/properties?purpose=sale">
-                <Button variant="secondary" size="sm">
-                  عقارات للبيع
-                </Button>
-              </Link>
-              <Link href="/properties?purpose=rent">
-                <Button variant="secondary" size="sm">
-                  عقارات للإيجار
-                </Button>
-              </Link>
-              <Link href="/request-property">
-                <Button variant="primary" size="sm">
-                  <ClipboardList className="h-4 w-4" />
-                  <span>اطلب عقاراً</span>
-                </Button>
-              </Link>
-            </div>
-          </div>
-
+    <div className="space-y-6 sm:space-y-9 pb-20 md:pb-12">
+      {/* Compact Top Greeting + Search + Categories */}
+      <section className="border-b border-line bg-gradient-to-b from-navy/[0.04] via-transparent to-transparent dark:from-navy/40">
+        <div className="mx-auto max-w-7xl px-4 pt-4 pb-5 sm:px-6 sm:pt-6 sm:pb-6 lg:px-8 space-y-4">
+          <HomeGreeting />
           <PropertyFilters compact />
-
-          {/* Quick Property Type Strip */}
-          <div
-            aria-label="تصفح حسب نوع العقار"
-            className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
-          >
-            <Link
-              href="/properties"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl border border-gold/40 bg-gold-soft px-3.5 py-2 text-xs font-semibold text-navy dark:text-gold transition-colors hover:border-gold"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>جميع العقارات</span>
-            </Link>
-            {QUICK_TYPE_LINKS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.key}
-                  href={`/properties?propertyType=${item.key}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-gold/50 hover:text-ink"
-                >
-                  <Icon className="h-3.5 w-3.5 text-gold" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </div>
+          <CategoryStrip activeType="all" />
         </div>
       </section>
 
-      {/* Dynamic Listings Showcase (Featured, Latest, Most Viewed near top) */}
+      {/* Active Promotional Banners (renders ONLY when real active banners exist) */}
+      <Suspense fallback={null}>
+        <HomeBannersSection />
+      </Suspense>
+
+      {/* Featured, Latest & Most Viewed Properties */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Suspense
           fallback={
@@ -291,98 +358,97 @@ export default function HomePage() {
         </Suspense>
       </section>
 
-      {/* Compact Services & Request CTA */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      {/* Featured Approved Real Estate Offices */}
+      <Suspense fallback={null}>
+        <HomeOfficesSection />
+      </Suspense>
+
+      {/* Quick Request & Trust Pillars */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg sm:text-2xl font-bold text-ink">
-              خدمات مُلك في كربلاء
+            <h2 className="text-lg sm:text-xl font-bold text-ink">
+              لماذا منصة مُلك؟
             </h2>
-            <p className="text-xs sm:text-sm text-ink-secondary">
-              مراجعة كل إعلان قبل النشر، مكاتب عقارية معتمدة، وطلب عقار مخصص.
+            <p className="text-xs text-ink-secondary">
+              مراجعة إدارية، مكاتب معتمدة، وتجربة موثوقة في كربلاء المقدسة.
             </p>
           </div>
-          <Link href="/offices" className="text-xs sm:text-sm font-medium text-gold hover:underline">
-            تصفح المكاتب العقارية المعتمدة
+          <Link href="/request-property">
+            <Button variant="primary" size="sm">
+              <ClipboardList className="h-4 w-4" />
+              <span>اطلب عقاراً بمواصفاتك</span>
+            </Button>
           </Link>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card interactive className="space-y-2 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Card className="p-4 text-center space-y-2">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gold-soft text-gold">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <h3 className="text-sm sm:text-base font-semibold text-ink">
-              مراجعة قبل النشر
-            </h3>
-            <p className="text-xs leading-relaxed text-ink-secondary">
-              مراجعة إدارية لكل إعلان للتحقق من وضوح البيانات والأسعار في كربلاء.
+            <h3 className="text-sm font-bold text-ink">موثوق</h3>
+            <p className="text-[11px] leading-relaxed text-ink-secondary">
+              مراجعة إدارية لكل إعلان قبل النشر.
             </p>
           </Card>
 
-          <Card interactive className="space-y-2 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+          <Card className="p-4 text-center space-y-2">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gold-soft text-gold">
               <Building2 className="h-5 w-5" />
             </div>
-            <h3 className="text-sm sm:text-base font-semibold text-ink">
-              مكاتب كربلاء المعتمدة
-            </h3>
-            <p className="text-xs leading-relaxed text-ink-secondary">
-              مكاتب عقارية موثقة وصفحات مخصصة لكل مكتب بعد الاعتماد الإداري.
+            <h3 className="text-sm font-bold text-ink">مكاتب معتمدة</h3>
+            <p className="text-[11px] leading-relaxed text-ink-secondary">
+              دليل موثق للمكاتب العقارية في كربلاء.
             </p>
           </Card>
 
-          <Card interactive className="space-y-2 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+          <Card className="p-4 text-center space-y-2">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gold-soft text-gold">
               <Camera className="h-5 w-5" />
             </div>
-            <h3 className="text-sm sm:text-base font-semibold text-ink">
-              تصوير احترافي للعقار
-            </h3>
-            <p className="text-xs leading-relaxed text-ink-secondary">
-              حجز جلسة تصوير احترافية لإبراز تفاصيل العقار وتسريع البيع أو الإيجار.
+            <h3 className="text-sm font-bold text-ink">تصوير احترافي</h3>
+            <p className="text-[11px] leading-relaxed text-ink-secondary">
+              حجز جلسة تصوير لإظهار العقار بأفضل صورة.
             </p>
           </Card>
 
-          <Card interactive className="space-y-2 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-soft text-gold">
+          <Card className="p-4 text-center space-y-2">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gold-soft text-gold">
               <ClipboardList className="h-5 w-5" />
             </div>
-            <h3 className="text-sm sm:text-base font-semibold text-ink">
-              ميزة «اطلب عقاراً»
-            </h3>
-            <p className="text-xs leading-relaxed text-ink-secondary">
-              أضف مواصفاتك وميزانيتك ليصلك إشعار فوري عند توفر عقار مطابق.
+            <h3 className="text-sm font-bold text-ink">اطلب عقاراً</h3>
+            <p className="text-[11px] leading-relaxed text-ink-secondary">
+              تنبيه فوري عند توفر عقار يطابق ميزانيتك.
             </p>
           </Card>
         </div>
       </section>
 
       {/* Packages Preview */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1">
-            <h2 className="text-xl sm:text-2xl font-bold text-ink">
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-4">
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-ink">
               باقات الإعلان والتصوير
             </h2>
-            <p className="text-sm text-ink-secondary">
-              باقات مبدئية مرنة قابلة للتعديل من لوحة المدير العام، وتبقى
-              الإعلانات فعالة حتى إتمام البيع أو الإيجار.
+            <p className="text-xs text-ink-secondary">
+              تبقى الإعلانات فعالة حتى إتمام البيع أو الإيجار.
             </p>
           </div>
           <Link
             href="/packages"
-            className="text-sm font-medium text-gold hover:underline"
+            className="text-xs font-semibold text-gold hover:underline"
           >
-            عرض التفاصيل الكاملة
+            عرض التفاصيل
           </Link>
         </div>
 
         <Suspense
           fallback={
-            <div className="grid gap-5 md:grid-cols-2">
-              <div className="h-60 animate-pulse rounded-3xl bg-surface-muted" />
-              <div className="h-60 animate-pulse rounded-3xl bg-surface-muted" />
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="h-52 animate-pulse rounded-3xl bg-surface-muted" />
+              <div className="h-52 animate-pulse rounded-3xl bg-surface-muted" />
             </div>
           }
         >

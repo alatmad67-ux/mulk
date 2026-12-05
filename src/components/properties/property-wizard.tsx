@@ -141,6 +141,9 @@ export function PropertyWizard({
   const [priceIqd, setPriceIqd] = useState(
     initialProperty ? String(initialProperty.priceIqd) : initialDraft.priceIqd ?? ""
   );
+  const [isNegotiable, setIsNegotiable] = useState(
+    Boolean(initialProperty?.isNegotiable)
+  );
   const [areaSqm, setAreaSqm] = useState(
     initialProperty ? String(initialProperty.areaSqm) : initialDraft.areaSqm ?? ""
   );
@@ -328,6 +331,7 @@ export function PropertyWizard({
         lat: lat ? Number(lat) : null,
         lng: lng ? Number(lng) : null,
         priceIqd: Number(priceIqd),
+        isNegotiable,
         areaSqm: Number(areaSqm),
         bedrooms: showResidentialRooms && bedrooms ? Number(bedrooms) : null,
         bathrooms: showResidentialRooms && bathrooms ? Number(bathrooms) : null,
@@ -566,6 +570,15 @@ export function PropertyWizard({
                   value={priceIqd}
                   onChange={(e) => setPriceIqd(e.target.value)}
                 />
+                <label className="mt-2 inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isNegotiable}
+                    onChange={(e) => setIsNegotiable(e.target.checked)}
+                    className="h-4 w-4 rounded border-line accent-gold"
+                  />
+                  <span>السعر قابل للتفاوض</span>
+                </label>
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-ink-secondary">

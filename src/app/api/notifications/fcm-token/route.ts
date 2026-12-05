@@ -63,18 +63,22 @@ export async function DELETE(request: Request) {
     );
   }
 
-  let body: TokenBody = {};
+  let body: TokenBody & { tokenOnly?: unknown } = {};
   try {
-    body = (await request.json()) as TokenBody;
+    body = (await request.json()) as TokenBody & { tokenOnly?: unknown };
   } catch {
     // Allow clearing pushEnabled without a token payload
   }
 
   const token = typeof body.token === "string" ? body.token.trim() : "";
+  const tokenOnly = Boolean(body.tokenOnly);
   const updates: Record<string, unknown> = {
-    "notificationPrefs.pushEnabled": false,
     updatedAt: new Date().toISOString(),
   };
+
+  if (!tokenOnly) {
+    updates["notificationPrefs.pushEnabled"] = false;
+  }
 
   if (token) {
     updates.fcmTokens = FieldValue.arrayRemove(token);

@@ -89,8 +89,15 @@ service cloud.firestore {
           'ownerUid',
           'status',
           'verifiedByAdmin',
+          'slug',
+          'previousSlugs',
+          'rejectionReason',
+          'reviewedByAdminUid',
+          'reviewedAt',
           'commissionAgreement',
           'stats',
+          'reviewsCount',
+          'ratingAverage',
           'createdAt'
         ]);
 
@@ -319,6 +326,22 @@ service cloud.firestore {
 
     // 16. Promotional Campaigns Collection (Strictly Super Admin read, server-only write)
     match /promo_campaigns/{campaignId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+
+    // 17. Office Contracts Collection (Private to owning active office or Super Admin; server-only write)
+    match /contracts/{contractId} {
+      allow read: if isSuperAdmin()
+        || (
+          isActiveOffice()
+          && resource.data.officeId == myUser().officeId
+        );
+      allow write: if false;
+    }
+
+    // 18. Property Reports Collection (Strictly Super Admin read; server-only write)
+    match /property_reports/{reportId} {
       allow read: if isSuperAdmin();
       allow write: if false;
     }
